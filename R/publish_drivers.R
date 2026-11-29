@@ -144,7 +144,7 @@
   representation <- NULL
   object <- !is.character(source) || !is.null(dim(source))
   if (object) {
-    classes <- class(source)
+    classes <- if (inherits(source, "framework_table_slice")) source$class else class(source)
     frame <- .fw_artifact_frame(source)
     original <- .fw_artifact_file(source, directory, cloud = TRUE)
     if (!is.null(frame)) utils::write.csv(frame, file.path(directory, "data.csv"), row.names = FALSE)

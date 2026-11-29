@@ -1,3 +1,20 @@
+# framework 2.1.8
+
+Table slices: publish some of a data frame's rows, with the row count and
+column summaries over all of them. Matches Framework Cloud's table `slice`.
+
+Changes:
+
+* `publish(df, rows = 20)` sends the first 20 rows. `rows = c(first = 3,
+  last = 3)` sends both ends, `rows = c(last = 5)` the last rows, and
+  `rows = 0` a column profile with no rows. The reader says which rows it
+  shows, such as "Showing the first 3 and last 3 of 344 rows." Use it in
+  place of `publish(head(df))`, which publishes a 6-row table, and
+  `publish(glimpse(df))`, which publishes every row.
+* A sensitive project still asks before publishing a slice or a profile.
+* The offline reader names a slice's rows, marks the gap between its first
+  and last rows, and shows a profile without a table.
+
 # framework 2.1.7
 
 Live charts for more ggplots.

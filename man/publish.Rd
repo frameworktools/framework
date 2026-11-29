@@ -20,7 +20,8 @@ publish(
   visibility = NULL,
   collection = NULL,
   share_unlisted = FALSE,
-  display = NULL
+  display = NULL,
+  rows = NULL
 )
 }
 \arguments{
@@ -28,9 +29,10 @@ publish(
 \code{publish()} converts these objects to files:
 \itemize{
 \item Data frames, tibbles, data.tables, matrices, and \code{table} or \code{xtabs}
-contingency tables become a table with every row, a profile of each
-column, and variable labels from \code{attr(x, "label")}. Row names that
-aren't 1 to n become a first column named \code{row}.
+contingency tables become a table with every row (or the rows named
+by \code{rows}), a profile of each column, and variable labels from
+\code{attr(x, "label")}. Row names that aren't 1 to n become a first column
+named \code{row}.
 \item \code{anova()} results and \code{summary(aov)} become an ANOVA table.
 \item Hypothesis tests (\code{htest} objects from \code{t.test()}, \code{chisq.test()},
 \code{wilcox.test()}, \code{cor.test()}, \code{prop.test()}, \code{fisher.test()},
@@ -175,6 +177,17 @@ keeps the settings for every version, and a publish changes only the
 settings it names; \code{TRUE} turns one on. The
 reader page on Framework Cloud shows everything. Other destinations
 ignore \code{display}, with a message. Default: no change.}
+
+\item{rows}{Data frames, matrices, and contingency tables only. The rows
+to send: \code{20} sends the first 20, \code{c(first = 3, last = 3)} the first
+and last 3, \code{c(last = 5)} the last 5, and \code{0} none, for the column
+profile alone (the published counterpart of \code{glimpse()}). The row
+count and column summaries still cover every row, and the reader names
+the rows it shows. Use this rather than \code{publish(head(df))}, which
+publishes a 6-row table, or \code{publish(glimpse(df))}, which publishes the
+whole data frame. A slice or a profile is still asked about in a
+project with \code{security: sensitive: true}: summaries can show values
+such as the most frequent strings. Default \code{NULL}: every row.}
 }
 \value{
 Character. Published URLs, or the local path for a folder without a URL.
@@ -220,6 +233,9 @@ publish("outputs/charts/", dest = "reports/charts/")
 
 # Use specific connection
 publish("data.csv", connection = "s3_backup")
+
+# A data frame's first and last 3 rows, with summaries over every row
+publish(penguins, rows = c(first = 3, last = 3))
 
 # Framework Cloud: a new version with a readable URL
 publish("outputs/report.html", slug = "main-results", visibility = "public")
