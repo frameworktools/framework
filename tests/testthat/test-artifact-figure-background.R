@@ -8,11 +8,25 @@ figure_text <- function(object, background = NULL) {
 
 white_fills <- function(text) lengths(regmatches(text, gregexpr("fill: #FFFFFF", text, fixed = TRUE)))
 
+# The alpha of a PNG's top-left pixel, read with base R. Every PNG row filter
+# leaves the first pixel of the first row as stored.
 png_corner_alpha <- function(path) {
-  skip_if_not_installed("png")
-  image <- png::readPNG(path)
-  if (dim(image)[3] < 4) return(1)
-  image[1, 1, 4]
+  bytes <- readBin(path, "raw", file.size(path))
+  at <- 9L
+  header <- NULL
+  data <- raw()
+  while (at < length(bytes)) {
+    size <- sum(as.integer(bytes[at:(at + 3L)]) * 256^(3:0))
+    type <- rawToChar(bytes[(at + 4L):(at + 7L)])
+    body <- if (size) bytes[(at + 8L):(at + 7L + size)] else raw()
+    if (type == "IHDR") header <- body
+    if (type == "IDAT") data <- c(data, body)
+    at <- at + 12L + size
+  }
+  colour_type <- as.integer(header[10])
+  if (as.integer(header[9]) != 8L || !colour_type %in% c(2L, 6L)) skip("not an 8-bit RGB or RGBA PNG")
+  if (colour_type == 2L) return(255L)
+  as.integer(memDecompress(data, "gzip")[5])
 }
 
 test_that("a ggplot loses its white canvas and keeps its panel", {
@@ -70,8 +84,8 @@ test_that("the PNG fallback is transparent unless kept", {
   testthat::local_mocked_bindings(.fw_artifact_svg_limit = function() 10)
   transparent <- figure_text(plot)$path
   expect_identical(basename(transparent), "figure.png")
-  expect_identical(png_corner_alpha(transparent), 0)
-  expect_identical(png_corner_alpha(figure_text(plot, "keep")$path), 1)
+  expect_identical(png_corner_alpha(transparent), 0L)
+  expect_identical(png_corner_alpha(figure_text(plot, "keep")$path), 255L)
 })
 
 test_that("the plot description is the same either way", {
