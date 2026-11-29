@@ -187,7 +187,9 @@ the rows it shows. Use this rather than \code{publish(head(df))}, which
 publishes a 6-row table, or \code{publish(glimpse(df))}, which publishes the
 whole data frame. A slice or a profile is still asked about in a
 project with \code{security: sensitive: true}: summaries can show values
-such as the most frequent strings. Default \code{NULL}: every row.}
+such as the most frequent strings. A storage bucket (\code{to = "bucket"})
+takes no \code{rows}: its plain CSV can't record which rows were sent.
+Default \code{NULL}: every row.}
 }
 \value{
 Character. Published URLs, or the local path for a folder without a URL.

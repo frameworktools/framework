@@ -79,7 +79,7 @@ test_that("column summaries cover numbers, text, booleans, factors, and dates ov
   expect_identical(c(dates$min, dates$max), c("2026-01-01", "2026-04-09"))
 })
 
-test_that("summaries leave out statistics that can't be computed and stop past 200 columns", {
+test_that("summaries leave out statistics that can't be computed and stop after 200 columns", {
   table <- export_artifact(data.frame(empty = c(NA_real_, NA_real_), one = c(5, NA)))$document$tables[[1]]
   expect_identical(names(column(table, "empty")$summary), c("count", "missing", "distinct"))
   one <- column(table, "one")$summary
@@ -87,7 +87,10 @@ test_that("summaries leave out statistics that can't be computed and stop past 2
   expect_identical(unlist(one$histogram$counts), 1L)
   wide <- as.data.frame(matrix(1, nrow = 2, ncol = 201))
   wide_table <- framework:::.fw_artifact_structured(wide)$tables[[1]]
-  expect_null(wide_table$columns[[1]]$summary)
+  # The first 200 columns are summarized, as framework-py does
+  expect_false(is.null(wide_table$columns[[1]]$summary))
+  expect_false(is.null(wide_table$columns[[200]]$summary))
+  expect_null(wide_table$columns[[201]]$summary)
 })
 
 test_that("tibbles and data.tables export as data tables without a row column", {

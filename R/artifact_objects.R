@@ -96,25 +96,33 @@
 #' @keywords internal
 .fw_rows_slice <- function(rows, n) {
   if (is.null(rows)) return(NULL)
-  named <- !is.null(names(rows))
-  if (is.list(rows)) rows <- unlist(rows)
-  ok <- is.numeric(rows) && length(rows) >= 1L && !anyNA(rows) && all(rows >= 0) &&
-    all(rows == floor(rows)) && all(is.finite(rows))
-  if (named) {
-    ok <- ok && all(names(rows) %in% c("first", "last")) && !anyDuplicated(names(rows))
+  usage <- paste0("`rows` takes a count of first rows (rows = 20), first and last counts ",
+                  "(rows = c(first = 3, last = 3) or list(first = 3, last = 3)), or 0 for the ",
+                  "column profile alone.")
+  # One count: a single non-negative whole number, checked before any coercion
+  count <- function(value, what) {
+    if (!is.numeric(value) || length(value) != 1L || is.na(value) || !is.finite(value) ||
+        value < 0 || value != floor(value)) {
+      stop(sprintf("%s must be one non-negative whole number. %s", what, usage), call. = FALSE)
+    }
+    as.integer(min(value, n))
+  }
+  labels <- names(rows)
+  if (is.null(labels)) {
+    if (is.list(rows)) stop("`rows` as a list needs the names first and/or last. ", usage, call. = FALSE)
+    first <- count(rows, "`rows`")
+    last <- 0L
   } else {
-    ok <- ok && length(rows) == 1L
+    if (!is.list(rows) && !is.numeric(rows)) stop("`rows` must be numbers. ", usage, call. = FALSE)
+    if (!length(rows) || any(!labels %in% c("first", "last")) || anyDuplicated(labels)) {
+      stop("`rows` takes only the names first and last, once each. ", usage, call. = FALSE)
+    }
+    first <- if ("first" %in% labels) count(rows[["first"]], "`rows` first") else 0L
+    last <- if ("last" %in% labels) count(rows[["last"]], "`rows` last") else 0L
+    last <- min(last, n - first)
   }
-  if (!ok) {
-    stop("`rows` takes a count of first rows (rows = 20), first and last counts ",
-         "(rows = c(first = 3, last = 3)), or 0 for the column profile alone.", call. = FALSE)
-  }
-  first <- if (named) unname(rows["first"]) else unname(rows)
-  last <- if (named) unname(rows["last"]) else 0
-  first <- if (is.na(first)) 0L else as.integer(min(first, n))
-  last <- if (is.na(last)) 0L else as.integer(min(last, n - first))
   if (first + last >= n) return(NULL)
-  list(first = first, last = last)
+  list(first = first, last = as.integer(last))
 }
 
 # A data frame with the rows publish(rows = ) sends. The table it becomes
@@ -138,13 +146,13 @@
 #' @keywords internal
 .fw_artifact_table <- function(data, title = "Table", role = NULL, summaries = FALSE, slice = NULL) {
   if (ncol(data) == 0L) stop("Artifact tables require at least one column.", call. = FALSE)
-  summaries <- summaries && ncol(data) <= 200L
+  # Summaries for the first 200 columns, as framework-py sends
   columns <- lapply(seq_along(data), function(i) {
     column <- data[[i]]
     type <- .fw_artifact_column_type(column)
     entry <- list(name = names(data)[i], type = type)
     entry$label <- .fw_artifact_label(column)
-    if (summaries) entry$summary <- .fw_artifact_column_summary(column, type)
+    if (summaries && i <= 200L) entry$summary <- .fw_artifact_column_summary(column, type)
     entry
   })
   # A slice sends some rows; the summaries above cover all of them

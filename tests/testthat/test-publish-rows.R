@@ -58,9 +58,16 @@ test_that("a slice that covers every row sends the whole table", {
 
 test_that("rows rejects counts it can't read and objects that aren't tables", {
   data <- data.frame(id = 1:5)
-  for (rows in list(-1, 1.5, NA, "3", c(1, 2), c(middle = 2), c(first = 1, first = 2), Inf)) {
-    expect_error(framework:::.fw_table_slice(data, rows), "`rows` takes", info = deparse(rows))
+  bad <- list(-1, 1.5, NA, NA_real_, "3", TRUE, c(1, 2), Inf, list(3), c(middle = 2), c(first = 1, first = 2),
+              c(first = 1, 2), c(first = TRUE), list(first = TRUE, last = 2), list(first = 1, middle = NULL),
+              list(first = "3"), list(first = c(1, 2)), list(first = NULL), list(last = -1), list(),
+              stats::setNames(numeric(), character()), factor(3))
+  for (rows in bad) {
+    expect_error(framework:::.fw_table_slice(data, rows), "`rows`.*rows = 20", info = deparse(rows))
   }
+  expect_identical(framework:::.fw_rows_slice(list(first = 1L, last = 2), 10), list(first = 1L, last = 2L))
+  expect_identical(framework:::.fw_rows_slice(c(last = 2), 10), list(first = 0L, last = 2L))
+  expect_identical(framework:::.fw_rows_slice(3L, 10), list(first = 3L, last = 0L))
   expect_error(framework:::.fw_table_slice(stats::lm(mpg ~ wt, data = mtcars), 3), "applies to data frames")
   expect_error(framework:::.fw_table_slice(anova(stats::lm(mpg ~ wt, data = mtcars)), 3), "applies to data frames")
   expect_error(publish(tempfile(), rows = 3), "Source not found|not files")
@@ -103,4 +110,24 @@ test_that("a sensitive project still confirms a slice and a profile", {
       "this data frame can show it"
     )
   }
+})
+
+test_that("a wide table summarizes its first 200 columns, as Python does", {
+  wide <- as.data.frame(stats::setNames(replicate(205, 1:10, simplify = FALSE), paste0("v", 1:205)))
+  table <- slice_table(wide, 0)$tables[[1]]
+  has <- vapply(table$columns, function(column) !is.null(column$summary), logical(1))
+  expect_identical(sum(has), 200L)
+  expect_true(all(has[1:200]))
+  expect_identical(table$columns[[200]]$summary$count, 10L)
+})
+
+test_that("a storage bucket refuses rows, since its CSV can't record the cut", {
+  dir <- withr::local_tempdir()
+  withr::local_dir(dir)
+  yaml::write_yaml(list(default = list(project_name = "Test", connections = list(storage_buckets = list(
+    lab = list(bucket = "b", region = "us-east-1", default = TRUE))))), "settings.yml")
+  testthat::local_mocked_bindings(.fw_project_token = function(...) NULL, .fw_has_storage_buckets = function(...) TRUE)
+  expect_error(publish(data.frame(id = 1:10), rows = 3, to = "bucket"),
+               "works with Framework Cloud and bundle destinations")
+  expect_error(publish(data.frame(id = 1:10), rows = 3), "works with Framework Cloud and bundle destinations")
 })

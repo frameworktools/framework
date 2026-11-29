@@ -11,9 +11,19 @@ Changes:
   shows, such as "Showing the first 3 and last 3 of 344 rows." Use it in
   place of `publish(head(df))`, which publishes a 6-row table, and
   `publish(glimpse(df))`, which publishes every row.
+* `rows` is checked before any conversion: a single non-negative whole
+  number, or numbers named `first` and/or `last`, each one non-negative whole
+  number. `list(first = TRUE, last = 2)` and `list(first = 1, middle = NULL)`
+  are errors.
+* A storage bucket (`to = "bucket"`) refuses `rows`: its plain CSV can't
+  record which rows were sent. Framework Cloud and bundle destinations take
+  it.
+* Tables wider than 200 columns send summaries for their first 200 columns,
+  as framework-py does, instead of none.
 * A sensitive project still asks before publishing a slice or a profile.
 * The offline reader names a slice's rows, marks the gap between its first
-  and last rows, and shows a profile without a table.
+  and last rows, and shows a profile without a table. A profile claims
+  summaries only for the columns that have them.
 
 # framework 2.1.7
 
