@@ -67,6 +67,19 @@ publish(fitted_model, to = "cloud", slug = "adjusted-model", password = "reviewe
 - **Interactive widgets and formatted tables**: `plotly` and other `htmlwidgets` export as self-contained HTML via Pandoc (using Quarto's bundled Pandoc if needed), and `gt`, `gtsummary`, and `flextable` objects export as HTML.
 - **DAGs**: `dagitty` graphs and `ggdag` `tidy_dagitty` objects publish as causal diagrams. See [DAGs](#dags).
 
+### Table slices
+
+`rows` publishes some of a table's rows. The row count and column profiles still cover every row, and the reader names the rows it shows.
+
+```r
+publish(penguins, rows = 20)                         # The first 20 rows
+publish(penguins, rows = c(first = 3, last = 3))     # Both ends, with a gap row between them
+publish(penguins, rows = c(last = 5))                # The last 5 rows
+publish(penguins, rows = 0)                          # The column profile alone, with no rows
+```
+
+Use `rows` in place of `head()` or `glimpse()`. `publish(head(penguins))` publishes a 6-row table, and `publish(glimpse(penguins))` publishes every row, since `glimpse()` returns its input. In a project with `security: sensitive: true`, a slice and a profile are confirmed like any data frame: column profiles can show values such as the most frequent strings.
+
 When published to S3 buckets instead of Cloud, tables export as CSV, `lm` and `glm` export as HTML summaries, and other models and tests export as JSON.
 
 ### Notebooks on Framework Cloud
