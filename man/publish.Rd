@@ -21,7 +21,8 @@ publish(
   collection = NULL,
   share_unlisted = FALSE,
   display = NULL,
-  rows = NULL
+  rows = NULL,
+  background = NULL
 )
 }
 \arguments{
@@ -56,8 +57,9 @@ correlations, priors, and sampler diagnostics are included. LOO and
 WAIC appear only when the fit already stores them. The draws are never
 published.
 \item ggplot and patchwork plots, bayesplot plots, base graphics saved with \code{recordPlot()},
-and lattice plots become an SVG figure (7 by 5 inches, white
-background) when svglite is installed, otherwise a 300 dpi PNG. An SVG
+and lattice plots become an SVG figure (7 by 5 inches, transparent
+background; see \code{background}) when svglite is installed, otherwise a
+300 dpi PNG. An SVG
 larger than 5 MB is replaced by a PNG. A list of ggplots, such as
 \code{brms::conditional_effects()}, becomes one figure with the plots side
 by side (this needs patchwork). A ggplot also gets \code{figure.phiz.json}
@@ -190,6 +192,16 @@ project with \code{security: sensitive: true}: summaries can show values
 such as the most frequent strings. A storage bucket (\code{to = "bucket"})
 takes no \code{rows}: its plain CSV can't record which rows were sent.
 Default \code{NULL}: every row.}
+
+\item{background}{Figures only. \code{"transparent"} (the default) saves a
+plot with no canvas, so it takes the color of the page that shows it,
+light or dark. The device draws no background, and a ggplot or
+patchwork whose theme paints a white \code{plot.background} (every built-in
+theme does) has it blanked. Panels, strips, and legends keep their
+fills, and a non-white \code{plot.background} stays. \code{"keep"} saves the
+figure as before, on white with the theme's background. The default
+comes from \code{options(framework.figure_background = "keep")} when set.
+\code{figure.phiz.json} is the same either way.}
 }
 \value{
 Character. Published URLs, or the local path for a folder without a URL.
