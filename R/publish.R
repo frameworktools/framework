@@ -317,9 +317,10 @@ NULL
 #' @param source A local file or rendered directory path, or an R object.
 #'   `publish()` converts these objects to files:
 #'   * Data frames, tibbles, data.tables, matrices, and `table` or `xtabs`
-#'     contingency tables become a table with every row, a profile of each
-#'     column, and variable labels from `attr(x, "label")`. Row names that
-#'     aren't 1 to n become a first column named `row`.
+#'     contingency tables become a table with every row (or the rows named
+#'     by `rows`), a profile of each column, and variable labels from
+#'     `attr(x, "label")`. Row names that aren't 1 to n become a first column
+#'     named `row`.
 #'   * `anova()` results and `summary(aov)` become an ANOVA table.
 #'   * Hypothesis tests (`htest` objects from `t.test()`, `chisq.test()`,
 #'     `wilcox.test()`, `cor.test()`, `prop.test()`, `fisher.test()`,
@@ -448,6 +449,16 @@ NULL
 #'   settings it names; `TRUE` turns one on. The
 #'   reader page on Framework Cloud shows everything. Other destinations
 #'   ignore `display`, with a message. Default: no change.
+#' @param rows Data frames, matrices, and contingency tables only. The rows
+#'   to send: `20` sends the first 20, `c(first = 3, last = 3)` the first
+#'   and last 3, `c(last = 5)` the last 5, and `0` none, for the column
+#'   profile alone (the published counterpart of `glimpse()`). The row
+#'   count and column summaries still cover every row, and the reader names
+#'   the rows it shows. Use this rather than `publish(head(df))`, which
+#'   publishes a 6-row table, or `publish(glimpse(df))`, which publishes the
+#'   whole data frame. A slice or a profile is still asked about in a
+#'   project with `security: sensitive: true`: summaries can show values
+#'   such as the most frequent strings. Default `NULL`: every row.
 #' @return Character. Published URLs, or the local path for a folder without a URL.
 #'   After a Framework Cloud publish, Framework prints the version and two
 #'   links, which the URL also carries as attributes. `Share:`
@@ -475,6 +486,9 @@ NULL
 #' # Use specific connection
 #' publish("data.csv", connection = "s3_backup")
 #'
+#' # A data frame's first and last 3 rows, with summaries over every row
+#' publish(penguins, rows = c(first = 3, last = 3))
+#'
 #' # Framework Cloud: a new version with a readable URL
 #' publish("outputs/report.html", slug = "main-results", visibility = "public")
 #'
@@ -486,7 +500,7 @@ publish <- function(source, dest = NULL, connection = NULL, overwrite = TRUE,
                     self_contained = TRUE, slug = NULL, include_private = FALSE,
                     to = NULL, title = NULL, description = NULL, kind = NULL,
                     password = NULL, visibility = NULL, collection = NULL, share_unlisted = FALSE,
-                    display = NULL) {
+                    display = NULL, rows = NULL) {
   display <- .fw_display_settings(display)
   checkmate::assert_flag(share_unlisted)
   checkmate::assert_flag(overwrite)
@@ -504,6 +518,13 @@ publish <- function(source, dest = NULL, connection = NULL, overwrite = TRUE,
     title <- title %||% .fw_doc_title(source)
   } else if (isTRUE(.fw_confirm_private(character(), include_private, .fw_publish_reasons(source)))) {
     include_private <- TRUE
+  }
+  # Some of a data frame's rows, with counts and column summaries over all of them
+  if (!is.null(rows)) {
+    if (is.character(source) && is.null(dim(source))) {
+      stop("`rows` applies to data frames, matrices, and contingency tables, not files.", call. = FALSE)
+    }
+    source <- .fw_table_slice(source, rows)
   }
   if (share_unlisted && is.null(collection)) stop("share_unlisted requires a collection.", call. = FALSE)
   destination <- .fw_publish_destination(to, connection)

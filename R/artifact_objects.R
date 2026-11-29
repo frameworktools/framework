@@ -89,8 +89,54 @@
   if (is.character(label) && length(label) == 1L && !is.na(label) && nzchar(label)) label else NULL
 }
 
+# The rows publish(rows = ) sends, as first and last counts within `n`
+# rows, or NULL for every row. `rows` is a count of first rows, or a named
+# vector or list with `first`, `last`, or both: rows = 20,
+# rows = c(first = 3, last = 3), rows = c(last = 5), rows = 0.
 #' @keywords internal
-.fw_artifact_table <- function(data, title = "Table", role = NULL, summaries = FALSE) {
+.fw_rows_slice <- function(rows, n) {
+  if (is.null(rows)) return(NULL)
+  named <- !is.null(names(rows))
+  if (is.list(rows)) rows <- unlist(rows)
+  ok <- is.numeric(rows) && length(rows) >= 1L && !anyNA(rows) && all(rows >= 0) &&
+    all(rows == floor(rows)) && all(is.finite(rows))
+  if (named) {
+    ok <- ok && all(names(rows) %in% c("first", "last")) && !anyDuplicated(names(rows))
+  } else {
+    ok <- ok && length(rows) == 1L
+  }
+  if (!ok) {
+    stop("`rows` takes a count of first rows (rows = 20), first and last counts ",
+         "(rows = c(first = 3, last = 3)), or 0 for the column profile alone.", call. = FALSE)
+  }
+  first <- if (named) unname(rows["first"]) else unname(rows)
+  last <- if (named) unname(rows["last"]) else 0
+  first <- if (is.na(first)) 0L else as.integer(min(first, n))
+  last <- if (is.na(last)) 0L else as.integer(min(last, n - first))
+  if (first + last >= n) return(NULL)
+  list(first = first, last = last)
+}
+
+# A data frame with the rows publish(rows = ) sends. The table it becomes
+# keeps the full row count and column summaries; see .fw_artifact_table().
+#' @keywords internal
+.fw_table_slice <- function(object, rows) {
+  frame <- .fw_artifact_frame(object)
+  if (is.null(frame) || !is.null(.fw_artifact_anova_tables(object))) {
+    stop("`rows` applies to data frames, matrices, and contingency tables.", call. = FALSE)
+  }
+  slice <- .fw_rows_slice(rows, nrow(frame))
+  if (is.null(slice)) return(object)
+  structure(list(frame = frame, slice = slice, class = class(object)), class = "framework_table_slice")
+}
+
+#' @keywords internal
+.fw_slice_rows <- function(slice, n) {
+  c(seq_len(slice$first), if (slice$last > 0L) seq.int(n - slice$last + 1L, n))
+}
+
+#' @keywords internal
+.fw_artifact_table <- function(data, title = "Table", role = NULL, summaries = FALSE, slice = NULL) {
   if (ncol(data) == 0L) stop("Artifact tables require at least one column.", call. = FALSE)
   summaries <- summaries && ncol(data) <= 200L
   columns <- lapply(seq_along(data), function(i) {
@@ -101,12 +147,19 @@
     if (summaries) entry$summary <- .fw_artifact_column_summary(column, type)
     entry
   })
-  rows <- lapply(seq_len(nrow(data)), function(i) {
+  # A slice sends some rows; the summaries above cover all of them
+  shown <- if (is.null(slice)) seq_len(nrow(data)) else .fw_slice_rows(slice, nrow(data))
+  rows <- lapply(shown, function(i) {
     unname(lapply(seq_along(data), function(j) .fw_artifact_scalar(data[[j]][i])))
   })
   table <- list(title = title)
   table$role <- role
-  c(table, list(columns = columns, rows = rows, row_count = nrow(data)))
+  table <- c(table, list(columns = columns, rows = rows, row_count = length(shown)))
+  if (!is.null(slice)) {
+    table$total_rows <- nrow(data)
+    table$slice <- if (slice$first > 0L && slice$last > 0L) slice else if (slice$last > 0L) list(last = slice$last) else list(first = slice$first)
+  }
+  table
 }
 
 # Non-default row names (anything but "1".."n") become a first column `row`.
@@ -178,6 +231,11 @@
 # Convert tabular objects (data frames, matrices, contingency tables) to a data frame.
 #' @keywords internal
 .fw_artifact_frame <- function(object) {
+  if (inherits(object, "framework_table_slice")) {
+    frame <- object$frame[.fw_slice_rows(object$slice, nrow(object$frame)), , drop = FALSE]
+    rownames(frame) <- NULL
+    return(frame)
+  }
   if (inherits(object, "table") || inherits(object, "xtabs")) return(.fw_artifact_contingency(object))
   if (is.data.frame(object)) return(.fw_artifact_with_row_names(object))
   if (is.matrix(object) && (is.numeric(object) || is.character(object) || is.logical(object))) {
@@ -581,6 +639,11 @@
   # publish_dag() builds the whole document; publish() takes the defaults
   if (inherits(object, "framework_dag")) return(unclass(object))
   if (.fw_dag_is(object)) return(unclass(.fw_dag_document(object)))
+  if (inherits(object, "framework_table_slice")) {
+    return(list(schema = "framework.artifact/v1", source = list(language = "r", class = as.list(object$class)),
+                metrics = list(), kind = "table",
+                tables = list(.fw_artifact_table(object$frame, role = "data", summaries = TRUE, slice = object$slice))))
+  }
   document <- list(schema = "framework.artifact/v1",
                    source = list(language = "r", class = as.list(class(object))), metrics = list())
   anova <- .fw_artifact_anova_tables(object)
