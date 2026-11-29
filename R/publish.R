@@ -458,7 +458,9 @@ NULL
 #'   publishes a 6-row table, or `publish(glimpse(df))`, which publishes the
 #'   whole data frame. A slice or a profile is still asked about in a
 #'   project with `security: sensitive: true`: summaries can show values
-#'   such as the most frequent strings. Default `NULL`: every row.
+#'   such as the most frequent strings. A storage bucket (`to = "bucket"`)
+#'   takes no `rows`: its plain CSV can't record which rows were sent.
+#'   Default `NULL`: every row.
 #' @return Character. Published URLs, or the local path for a folder without a URL.
 #'   After a Framework Cloud publish, Framework prints the version and two
 #'   links, which the URL also carries as attributes. `Share:`
@@ -536,6 +538,13 @@ publish <- function(source, dest = NULL, connection = NULL, overwrite = TRUE,
     return(.fw_publish_bundle(source, destination, dest, connection, overwrite,
                               self_contained, slug, include_private, title,
                               description, kind, password, visibility, collection))
+  }
+  # A plain CSV in a storage bucket can't record which rows a slice holds
+  if (inherits(source, "framework_table_slice") && destination$driver != "cloud" && !identical(to, "github") &&
+      !identical(.fw_publish_target(connection, if (identical(to, "s3")) "bucket" else to), "cloud")) {
+    stop("`rows` works with Framework Cloud and bundle destinations (folder, GitHub Pages, and S3 ",
+         "destinations in publish.destinations), which record the rows sent. A storage bucket upload ",
+         "is a plain CSV. Publish to one of those, or leave out `rows`.", call. = FALSE)
   }
   bundle <- .fw_bundle_build(source, slug, title, description, kind, self_contained, include_private)
   on.exit(unlink(bundle$path, recursive = TRUE), add = TRUE)
