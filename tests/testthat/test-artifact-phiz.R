@@ -138,6 +138,8 @@ test_that("facet_wrap and facet_grid carry their panels", {
   ordered <- phiz_describe(ggplot2::ggplot(islands, ggplot2::aes(flipper_len, body_mass)) + ggplot2::geom_point() +
                              ggplot2::facet_wrap(~island))
   expect_identical(ordered$facet$sort, list("Torgersen", "Dream", "Biscoe"))
+  # ggplot2's grid: three panels make one row, where phiz alone would wrap them.
+  expect_identical(ordered$facet$ncol, 3L)
   expect_null(d$facet$sort)
   regrid <- phiz_describe(ggplot2::ggplot(islands, ggplot2::aes(flipper_len, body_mass)) + ggplot2::geom_point() +
                             ggplot2::facet_grid(island ~ species))
@@ -233,6 +235,18 @@ test_that("ranges, reference lines, text, ribbons, and annotations translate", {
                                ggplot2::annotate("rect", xmin = 3, xmax = 4, ymin = -Inf, ymax = Inf, alpha = 0.2))
   expect_identical(annotated$layers[[2]], list(geom = "annotate", annotate = "rect", xmin = 3L, xmax = 4L,
                                               ymin = "-Inf", ymax = "Inf", alpha = 0.2))
+
+  # In a faceted plot annotate() repeats in every panel; phiz does the same from one copy.
+  band <- phiz_describe(ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg)) +
+                          ggplot2::annotate("rect", xmin = -Inf, xmax = Inf, ymin = 15, ymax = 25, fill = "grey90") +
+                          ggplot2::geom_line(alpha = 0.3) + ggplot2::facet_wrap(~cyl))
+  expect_identical(band$layers[[1]], list(geom = "annotate", annotate = "rect", xmin = "-Inf", xmax = "Inf",
+                                          ymin = 15L, ymax = 25L, fill = "#E5E5E5"))
+  per_panel <- ggplot2::geom_rect(ggplot2::aes(xmin = -Inf, xmax = Inf, ymin = lo, ymax = hi),
+                                  data = data.frame(cyl = c(4, 6), lo = c(15, 20), hi = c(16, 21)), inherit.aes = FALSE)
+  expect_match(phiz_refused(ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg)) + ggplot2::geom_point() + per_panel +
+                              ggplot2::facet_wrap(~cyl)),
+               "differs between facet panels")
 
   dates <- phiz_describe(ggplot2::ggplot(data.frame(d = as.Date(c("2024-01-01", "2024-02-01")), y = 1:2),
                                          ggplot2::aes(d, y)) + ggplot2::geom_line())
@@ -348,6 +362,9 @@ test_that("written descriptions compile with phiz", {
       ggplot2::annotate("rect", xmin = 3, xmax = 4, ymin = -Inf, ymax = Inf, alpha = 0.2),
     ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg)) + ggplot2::geom_point() + ggplot2::geom_abline(intercept = 37, slope = -5) +
       ggplot2::facet_wrap(~cyl),
+    ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg, group = gear)) +
+      ggplot2::annotate("rect", xmin = -Inf, xmax = Inf, ymin = 15, ymax = 25, fill = "grey90") +
+      ggplot2::geom_line(alpha = 0.3) + ggplot2::facet_wrap(~cyl),
     ggplot2::ggplot(transform(penguins, island = factor(island, levels = c("Torgersen", "Dream", "Biscoe"))),
                     ggplot2::aes(flipper_len, body_mass)) + ggplot2::geom_point() + ggplot2::facet_wrap(~island),
     ggplot2::ggplot(data.frame(t = c("a", "b"), m = 1:2, lo = 0:1, hi = 2:3), ggplot2::aes(t, m, ymin = lo, ymax = hi)) +
