@@ -194,8 +194,8 @@
     vars <- names(params$facets)
     if (!is.null(params$dir) && !params$dir %in% c("h", "lt")) .fw_phiz_refuse("facet_wrap() with dir = \"", params$dir, "\"")
     description <- list(type = "wrap", facets = I(vars))
-    if (!is.null(params$ncol)) description$ncol <- as.integer(params$ncol)
-    if (!is.null(params$nrow)) description$nrow <- as.integer(params$nrow)
+    # ggplot2's own grid (3 panels make one row), which phiz's default differs from.
+    description$ncol <- as.integer(max(layout$COL))
   } else {
     rows <- names(params$rows)
     cols <- names(params$cols)
@@ -639,7 +639,9 @@
 .fw_phiz_mapped <- function(layer) {
   mapping <- layer$computed_mapping %||% layer$mapping
   for (name in names(mapping)) {
-    text <- paste(deparse(rlang::quo_get_expr(mapping[[name]])), collapse = " ")
+    # ggplot2 4 keeps a constant such as aes(xmin = -Inf) as the bare value.
+    expression <- if (rlang::is_quosure(mapping[[name]])) rlang::quo_get_expr(mapping[[name]]) else mapping[[name]]
+    text <- paste(deparse(expression), collapse = " ")
     if (grepl("after_scale\\(|stage\\(", text)) .fw_phiz_refuse("after_scale() or stage() in the ", name, " mapping")
   }
   defaults <- layer$stat$default_aes
@@ -875,7 +877,20 @@
   if (!geom %in% c("text", "label", "point", "segment", "rect")) .fw_phiz_refuse("layer ", lx$i, " has infinite positions")
   if (length(lx$legends)) .fw_phiz_refuse("layer ", lx$i, " has infinite positions and a legend")
   data <- lx$data
-  if (lx$ctx$panels > 1L) .fw_phiz_refuse("layer ", lx$i, " is an annotation with infinite positions in a faceted plot")
+  if (lx$ctx$panels > 1L) {
+    # annotate() repeats its rows in every panel, and phiz draws an annotation
+    # in every panel, so one panel's copy is enough. Rows that differ between
+    # panels have no annotation to match them.
+    kept <- setdiff(names(data), c("PANEL", "group"))
+    pieces <- lapply(split(data[kept], data$PANEL, drop = TRUE), function(piece) {
+      rownames(piece) <- NULL
+      piece
+    })
+    if (length(pieces) != lx$ctx$panels || !all(vapply(pieces, identical, logical(1), pieces[[1]]))) {
+      .fw_phiz_refuse("layer ", lx$i, " is an annotation with infinite positions that differs between facet panels")
+    }
+    data <- data[data$PANEL == data$PANEL[1], , drop = FALSE]
+  }
   out <- list(geom = "annotate", annotate = geom)
   for (position in positions) {
     axis <- if (position %in% .fw_phiz_x) "x" else "y"

@@ -1,3 +1,19 @@
+# framework 2.1.7
+
+Live charts for more ggplots.
+
+Changes:
+
+* A ggplot whose `annotate()` reaches the panel edges (`xmin = -Inf`,
+  `xmax = Inf`), such as a shaded band, keeps its plot description in a
+  faceted plot. phiz draws the annotation in every panel; it needs phiz
+  0.6.7 on Framework Cloud. Positioned layers whose edge-to-edge rows differ
+  between panels still publish as an image only.
+* A `facet_wrap()` plot description carries ggplot2's own grid, so three
+  panels stay in one row instead of phiz's two columns.
+* A constant in `aes()`, such as `aes(xmin = -Inf)`, no longer stops the
+  plot description under ggplot2 4.
+
 # framework 2.1.6
 
 Project structure artifacts: a folder tree, with notes on its paths, that a
