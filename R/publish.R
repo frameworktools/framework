@@ -344,8 +344,9 @@ NULL
 #'     WAIC appear only when the fit already stores them. The draws are never
 #'     published.
 #'   * ggplot and patchwork plots, bayesplot plots, base graphics saved with `recordPlot()`,
-#'     and lattice plots become an SVG figure (7 by 5 inches, white
-#'     background) when svglite is installed, otherwise a 300 dpi PNG. An SVG
+#'     and lattice plots become an SVG figure (7 by 5 inches, transparent
+#'     background; see `background`) when svglite is installed, otherwise a
+#'     300 dpi PNG. An SVG
 #'     larger than 5 MB is replaced by a PNG. A list of ggplots, such as
 #'     `brms::conditional_effects()`, becomes one figure with the plots side
 #'     by side (this needs patchwork). A ggplot also gets `figure.phiz.json`
@@ -461,6 +462,15 @@ NULL
 #'   such as the most frequent strings. A storage bucket (`to = "bucket"`)
 #'   takes no `rows`: its plain CSV can't record which rows were sent.
 #'   Default `NULL`: every row.
+#' @param background Figures only. `"transparent"` (the default) saves a
+#'   plot with no canvas, so it takes the color of the page that shows it,
+#'   light or dark. The device draws no background, and a ggplot or
+#'   patchwork whose theme paints a white `plot.background` (every built-in
+#'   theme does) has it blanked. Panels, strips, and legends keep their
+#'   fills, and a non-white `plot.background` stays. `"keep"` saves the
+#'   figure as before, on white with the theme's background. The default
+#'   comes from `options(framework.figure_background = "keep")` when set.
+#'   `figure.phiz.json` is the same either way.
 #' @return Character. Published URLs, or the local path for a folder without a URL.
 #'   After a Framework Cloud publish, Framework prints the version and two
 #'   links, which the URL also carries as attributes. `Share:`
@@ -502,8 +512,11 @@ publish <- function(source, dest = NULL, connection = NULL, overwrite = TRUE,
                     self_contained = TRUE, slug = NULL, include_private = FALSE,
                     to = NULL, title = NULL, description = NULL, kind = NULL,
                     password = NULL, visibility = NULL, collection = NULL, share_unlisted = FALSE,
-                    display = NULL, rows = NULL) {
+                    display = NULL, rows = NULL, background = NULL) {
   display <- .fw_display_settings(display)
+  # Figures read the background from the option while publish() runs
+  previous <- options(framework.figure_background = .fw_figure_background(background))
+  on.exit(options(previous), add = TRUE)
   checkmate::assert_flag(share_unlisted)
   checkmate::assert_flag(overwrite)
   checkmate::assert_flag(self_contained)

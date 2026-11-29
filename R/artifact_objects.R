@@ -722,6 +722,43 @@
   patchwork::wrap_plots(object)
 }
 
+# The background published figures get: "transparent" (the default) or
+# "keep". publish(background =) sets it for one call; the
+# framework.figure_background option sets it for a session.
+#' @keywords internal
+.fw_figure_background <- function(background = NULL) {
+  background <- background %||% getOption("framework.figure_background", "transparent")
+  if (!is.character(background) || length(background) != 1L || !background %in% c("transparent", "keep")) {
+    stop('`background` must be "transparent" or "keep".', call. = FALSE)
+  }
+  background
+}
+
+# Whether a colour is opaque white, the canvas ggplot2's built-in themes paint.
+#' @keywords internal
+.fw_is_white <- function(colour) {
+  if (is.null(colour) || length(colour) != 1L || is.na(colour)) return(FALSE)
+  rgba <- tryCatch(grDevices::col2rgb(colour, alpha = TRUE), error = function(e) NULL)
+  !is.null(rgba) && all(rgba[, 1] == c(255, 255, 255, 255))
+}
+
+# A ggplot or patchwork drawn on a transparent device still paints its
+# plot.background. A white one, the default canvas of theme_grey(), theme_bw(),
+# theme_minimal(), and the rest, is blanked so the figure takes the page's
+# colour. Any other background is the author's choice and stays. Only the
+# outer canvas changes: panels, strips, and legends keep their fills.
+#' @keywords internal
+.fw_figure_unpaint <- function(object) {
+  if (!inherits(object, "ggplot")) return(object)
+  theme <- tryCatch(ggplot2::complete_theme(object$theme),
+                    error = function(e) ggplot2::theme_get() + object$theme)
+  fill <- tryCatch(ggplot2::calc_element("plot.background", theme)$fill, error = function(e) NULL)
+  if (!.fw_is_white(fill)) return(object)
+  blank <- ggplot2::theme(plot.background = ggplot2::element_rect(fill = NA, colour = NA))
+  # `&` reaches every plot in a patchwork and its annotation
+  if (inherits(object, "patchwork")) object & blank else object + blank
+}
+
 #' @keywords internal
 .fw_artifact_draw <- function(object) {
   if (inherits(object, "recordedplot")) grDevices::replayPlot(object) else print(object)
@@ -737,13 +774,13 @@
 }
 
 #' @keywords internal
-.fw_artifact_png_device <- function(path) {
+.fw_artifact_png_device <- function(path, bg = "transparent") {
   function() {
     if (requireNamespace("ragg", quietly = TRUE)) {
-      ragg::agg_png(path, width = 7, height = 5, units = "in", res = 300, background = "white")
+      ragg::agg_png(path, width = 7, height = 5, units = "in", res = 300, background = bg)
     } else {
       type <- if (capabilities("cairo")) "cairo" else getOption("bitmapType")
-      grDevices::png(path, width = 7, height = 5, units = "in", res = 300, bg = "white", type = type)
+      grDevices::png(path, width = 7, height = 5, units = "in", res = 300, bg = bg, type = type)
     }
   }
 }
@@ -764,13 +801,15 @@
   if (length(found)) dirname(found[1]) else NULL
 }
 
-# Static plots: figure.svg with svglite (7 x 5 inches, white background), else
-# figure.png at 300 dpi. SVG files over 5 MB fall back to PNG. A ggplot also
+# Static plots: figure.svg with svglite (7 x 5 inches), else figure.png at 300
+# dpi, on a transparent background unless `background` is "keep" (see
+# .fw_figure_unpaint() for ggplot themes). SVG files over 5 MB fall back to PNG. A ggplot also
 # gets figure.phiz.json beside the image when every part of it translates (see
 # R/artifact_phiz.R); the image stays as the static fallback.
 # Interactive htmlwidgets: a self-contained figure.html. Vega-Lite: figure.vl.json.
 #' @keywords internal
-.fw_artifact_figure <- function(object, directory, accepts) {
+.fw_artifact_figure <- function(object, directory, accepts, background = NULL) {
+  background <- .fw_figure_background(background)
   failed <- function(e) {
     stop(accepts, " The plot could not be saved: ", conditionMessage(e), call. = FALSE)
   }
@@ -811,10 +850,13 @@
     stop("Publishing a lattice plot requires lattice.", call. = FALSE)
   }
   if (inherits(object, "ggplot")) .fw_phiz_write(object, directory)
+  # The description above comes from the user's plot as written
+  bg <- if (identical(background, "keep")) "white" else "transparent"
+  if (identical(background, "transparent")) object <- .fw_figure_unpaint(object)
   if (requireNamespace("svglite", quietly = TRUE)) {
     path <- file.path(directory, "figure.svg")
     tryCatch(.fw_artifact_render(object, path, function() {
-      svglite::svglite(path, width = 7, height = 5, bg = "white")
+      svglite::svglite(path, width = 7, height = 5, bg = bg)
     }), error = function(e) {
       unlink(path)
       failed(e)
@@ -823,7 +865,7 @@
     unlink(path)
   }
   path <- file.path(directory, "figure.png")
-  tryCatch(.fw_artifact_render(object, path, .fw_artifact_png_device(path)), error = function(e) {
+  tryCatch(.fw_artifact_render(object, path, .fw_artifact_png_device(path, bg)), error = function(e) {
     unlink(path)
     failed(e)
   })

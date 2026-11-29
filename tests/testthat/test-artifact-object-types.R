@@ -318,7 +318,7 @@ test_that("base and lattice plots export SVG figures, with a PNG fallback for la
   grDevices::dev.off()
   base <- export_artifact(recorded)
   expect_identical(base$file, "figure.svg")
-  expect_match(base$text, "fill: #FFFFFF", fixed = TRUE)
+  expect_no_match(base$text, "fill: #FFFFFF", fixed = TRUE)
   skip_if_not_installed("lattice")
   expect_identical(export_artifact(lattice::xyplot(mpg ~ wt, mtcars))$file, "figure.svg")
   testthat::local_mocked_bindings(.fw_artifact_svg_limit = function() 10)

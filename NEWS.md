@@ -1,3 +1,21 @@
+# framework 2.1.9
+
+Transparent figures: published plots have no canvas, so they take the color of
+the page that shows them, light or dark.
+
+Changes:
+
+* `publish()` saves ggplot, patchwork, bayesplot, lattice, and recorded base
+  plots on a transparent background, in the SVG and in the PNG fallback.
+* A ggplot or patchwork whose theme paints a white `plot.background`, as
+  every built-in theme does, has it blanked. Panels, strips, and legends keep
+  their fills. A non-white `plot.background` is the author's and stays.
+* `publish(plot, background = "keep")` saves the figure on white, as before.
+  `options(framework.figure_background = "keep")` sets that for a session.
+* `figure.phiz.json` is unchanged: it comes from the plot as written.
+* A `bayesplot_grid()` is already drawn when published, so its plots keep
+  their white backgrounds.
+
 # framework 2.1.8
 
 Table slices: publish some of a data frame's rows, with the row count and
