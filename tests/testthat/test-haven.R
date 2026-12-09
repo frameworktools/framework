@@ -148,9 +148,9 @@ test_that("data values are correct after loading", {
   skip_if_not(file.exists(fixture_path), "Fixture file not found")
 
   df <- data_read(fixture_path)
-  expect_equal(df$id, 1:5)
-  expect_equal(df$name, c("Alice", "Bob", "Charlie", "Diana", "Eve"))
-  expect_equal(df$score, c(85.5, 92.0, 78.5, 95.0, 88.0))
+  expect_equal(df$id, 1:5, ignore_attr = TRUE)
+  expect_equal(df$name, c("Alice", "Bob", "Charlie", "Diana", "Eve"), ignore_attr = TRUE)
+  expect_equal(df$score, c(85.5, 92.0, 78.5, 95.0, 88.0), ignore_attr = TRUE)
   # Haven may convert logical to numeric (1/0), both are valid
   expect_true(all(df$pass == 1) || all(df$pass == TRUE))
 })

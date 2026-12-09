@@ -6,6 +6,8 @@
 local_db_project <- function(name, server, env = parent.frame()) {
   dir <- withr::local_tempdir(.local_envir = env)
   connection <- server[c("driver", "host", "port", "database", "user", "password")]
+  # The SQL Server test container has a self-signed certificate
+  if (identical(connection$driver, "sqlserver")) connection$trust_server_certificate <- TRUE
   yaml::write_yaml(
     list(default = list(
       project_type = "project",
