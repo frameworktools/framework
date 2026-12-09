@@ -1,4 +1,11 @@
 # Exact-byte skill snapshots. The manifest is shared with Python, Go, and Cloud.
+# Files an operating system leaves in folders (Finder, Explorer, AppleDouble).
+# A local scan skips them, so they never mark a skill edited.
+.skill_os_junk <- function(name) {
+  tolower(name) %in% c(".ds_store", "thumbs.db", "ehthumbs.db", "desktop.ini", "icon\r") |
+    startsWith(name, "._")
+}
+
 .skill_excluded <- function(name) {
   tolower(name) %in% c(".git", ".framework", ".framework-skill.json", "__pycache__", "node_modules", ".env", "id_rsa") |
     grepl("^\\.env\\.|\\.(pem|key)$", tolower(name))
@@ -63,7 +70,9 @@
 }
 
 .skill_path <- function(root, relative) {
-  if (!is.character(relative) || length(relative) != 1 || grepl("^[/\\\\]|^[A-Za-z]:", relative)) stop("Skill paths must be project-relative", call. = FALSE)
+  if (!is.character(relative) || length(relative) != 1 || is.na(relative) || grepl("^[/\\\\]|^[A-Za-z]:", relative)) stop("Skill paths must be project-relative", call. = FALSE)
+  # A backslash is a separator on Windows, so "a\\..\\x" would escape the folder
+  if (grepl("\\", relative, fixed = TRUE)) stop("Skill paths cannot contain a backslash: ", relative, call. = FALSE)
   parts <- strsplit(relative, "/", fixed = TRUE)[[1]]
   if (!length(parts) || any(parts %in% c("", ".", ".."))) stop("Invalid skill path", call. = FALSE)
   # A colon names a drive or a stream on Windows
@@ -114,8 +123,9 @@
   if (.skill_is_link(path)) stop("Skill symlinks are unsupported", call. = FALSE)
   files <- list()
   walk <- function(folder, prefix = "") {
-    for (p in .skill_list(folder, ignore = .skill_excluded)) {
+    for (p in .skill_list(folder, ignore = function(name) .skill_excluded(name) | .skill_os_junk(name))) {
       name <- basename(p)
+      if (.skill_os_junk(name)) next
       if (.skill_is_link(p)) stop("Skill symlinks are unsupported: ", prefix, name, call. = FALSE)
       if (.skill_excluded(name)) next
       relative <- paste0(prefix, name)

@@ -41,7 +41,7 @@
     if (!is_string(entry$path) || !nzchar(entry$path)) {
       add("%s: missing path", where)
     } else if (!.spec_is_safe_path(entry$path)) {
-      add("%s: path '%s' must be relative and stay inside the project", where, entry$path)
+      add("%s: path '%s' must be relative, stay inside the project, and stay out of .git", where, entry$path)
     }
     if (!is.null(entry$type) && !(is_string(entry$type) && entry$type %in% .data_registry_types)) {
       add("%s: type must be one of %s", where, paste(.data_registry_types, collapse = ", "))
@@ -297,7 +297,20 @@
   revision <- as.character(registry$revision %||% "")
   local <- .data_registry_local(root)
   cloud <- list()
-  for (row in registry$entries %||% list()) cloud[[row$name]] <- row
+  for (row in registry$entries %||% list()) {
+    if (!is.character(row$name) || length(row$name) != 1L || is.na(row$name)) {
+      stop("Framework Cloud sent a data entry without a name. Nothing changed.", call. = FALSE)
+    }
+    cloud[[row$name]] <- row
+  }
+  # Entries become settings and file paths here: check them as spec_check() does
+  problems <- .data_registry_problems(lapply(cloud, function(row) {
+    row <- row[intersect(names(row), .data_registry_fields)]
+    row[!vapply(row, is.null, logical(1))]
+  }))
+  if (length(problems)) {
+    stop("Framework Cloud sent an invalid data registry: ", problems[1], ". Nothing changed.", call. = FALSE)
+  }
   added <- unname(cloud[setdiff(names(cloud), names(local))])
   both <- intersect(names(cloud), names(local))
   differ <- Filter(function(n) !.data_registry_same(local[[n]], cloud[[n]]), both)

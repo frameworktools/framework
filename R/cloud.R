@@ -321,6 +321,20 @@
   paste0("framework-cloud:", .fw_cloud_host(url))
 }
 
+# Write a secret to a file only its owner can read. The file is created
+# under umask 077, so it is never readable by others, not even between the
+# write and the chmod (which tightens a file that already existed).
+#' @keywords internal
+.fw_write_secret <- function(text, path) {
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE, mode = "0700")
+  old <- Sys.umask("077")
+  on.exit(Sys.umask(old), add = TRUE)
+  if (file.exists(path)) Sys.chmod(path, mode = "0600", use_umask = FALSE)
+  writeLines(text, path)
+  Sys.chmod(path, mode = "0600", use_umask = FALSE)
+  invisible(path)
+}
+
 #' @keywords internal
 .fw_token_file <- function(url = .fw_default_cloud_url) {
   if (.fw_is_default_cloud(url)) {
@@ -652,9 +666,7 @@ cloud_login <- function(token = NULL, url = NULL, verify = TRUE, consent = NULL,
   if (nzchar(override)) {
     # Explicit file mode (tests, containers): honor it exactly
     path <- path.expand(override)
-    dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-    writeLines(token, path)
-    Sys.chmod(path, mode = "0600")
+    .fw_write_secret(token, path)
     stored <- path
     message("[ok] Token saved to ", path, " (FW_TOKEN_FILE)")
   } else if (.fw_keychain_available()) {
@@ -670,9 +682,7 @@ cloud_login <- function(token = NULL, url = NULL, verify = TRUE, consent = NULL,
 
   if (is.null(stored)) {
     path <- .fw_token_file(url)
-    dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-    writeLines(token, path)
-    Sys.chmod(path, mode = "0600")
+    .fw_write_secret(token, path)
     stored <- path
     message("[ok] Token saved to ", path,
             ' (install.packages("keyring") to use the system credential store)')
@@ -2024,7 +2034,7 @@ cloud_sync <- function(direction = c("auto", "pull", "push")) {
 
     message("\nProject ready at ", result$path)
     if (browse && Sys.info()[["sysname"]] == "Darwin") {
-      system2("open", result$path)
+      .fw_open_folder(result$path)
     }
   }
 

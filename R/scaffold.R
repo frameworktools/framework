@@ -18,11 +18,6 @@
 #' 6. **Loads packages** - Attaches all configured packages
 #' 7. **Sources functions** - Loads all `.R` files from `functions/` directory
 #' 8. **Sources scaffold.R** - Runs the project's `scaffold.R`, if there is one
-#' 9. **Makes the first git commit** - In a git repository with no commits
-#'    yet, stages every file `.gitignore` allows and commits it as
-#'    "Project initialized." This covers projects whose creation skipped that
-#'    commit, for example when git had no user name or email. Repositories
-#'    with commits are left alone.
 #'
 #' After `scaffold()` completes, you have access to:
 #' - All packages listed in settings.yml
@@ -164,9 +159,6 @@ scaffold <- function(config_file = NULL) {
   if (file.exists(scaffold_r_path)) {
     source(scaffold_r_path)
   }
-
-  # Create initial commit after first successful scaffold (if in git repo and no commits yet)
-  .commit_after_scaffold()
 
   # Check git status and provide helpful reminder
   .check_git_status()
@@ -778,65 +770,6 @@ scaffold <- function(config_file = NULL) {
 
   if (n_changes > 0) {
     invisible(NULL)
-  }
-
-  invisible(NULL)
-}
-
-#' Create initial commit after first successful scaffold
-#' @keywords internal
-#' @note This function is now deprecated. Initial commits are created during project_create()
-#'   instead of scaffold(). Kept for backward compatibility with older projects.
-.commit_after_scaffold <- function() {
-  # Check if git is installed
-  if (!nzchar(Sys.which("git"))) {
-    return(invisible(NULL))
-  }
-
-  # Check if we're in a repo
-  git_available <- tryCatch({
-    system2(
-      "git",
-      c("rev-parse", "--git-dir"),
-      stdout = FALSE,
-      stderr = FALSE
-    ) == 0
-  }, error = function(e) FALSE, warning = function(w) FALSE)
-
-  if (!git_available) {
-    return(invisible(NULL))
-  }
-
-  # Check if there are any commits yet
-  has_commits <- tryCatch({
-    system2(
-      "git",
-      c("rev-parse", "HEAD"),
-      stdout = FALSE,
-      stderr = FALSE
-    ) == 0
-  }, error = function(e) FALSE, warning = function(w) FALSE)
-
-  # Only create commit if this is first scaffold (no commits yet)
-  # This handles the case where older projects initialized before project_create() created commits
-  if (!has_commits) {
-    # No commits yet - add and commit everything
-    tryCatch({
-      # Add all files (including any created after project_create, like .github/)
-      system2("git", c("add", "-A"), stdout = FALSE, stderr = FALSE)
-      commit_result <- system2(
-        "git",
-        c("commit", "-m", shQuote("Project initialized.")),
-        stdout = FALSE,
-        stderr = FALSE
-      )
-      if (commit_result == 0) {
-        message("\u2713 Initial commit created")
-      }
-    }, error = function(e) {
-      # Silent failure - user may not have git configured
-      invisible(NULL)
-    })
   }
 
   invisible(NULL)

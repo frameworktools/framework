@@ -263,6 +263,9 @@ project_create_from_layers <- function(layers_file, path = ".", interactive = FA
 }
 
 .spec_write_text <- function(project_dir, rel_path, content) {
+  if (!.spec_is_safe_path(rel_path)) {
+    stop(sprintf("Refusing to write '%s': paths stay inside the project and out of .git.", rel_path), call. = FALSE)
+  }
   target <- file.path(project_dir, rel_path)
   dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
   tryCatch(

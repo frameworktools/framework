@@ -6,7 +6,7 @@ NULL
 #' Create an S3 client from connection configuration
 #'
 #' Creates an S3 client object using credentials from the connection configuration.
-#' Credentials are resolved from connection config, falling back to environment variables.
+#' Values the connection config sets win; environment variables fill the rest.
 #' Loads .env file if present to ensure env vars are available.
 #'
 #' @param conn_config List. Connection configuration from config.yml
@@ -31,10 +31,13 @@ NULL
     error = function(e) character()
   )
 
-  # Helper to get value - env vars take precedence, then config, then default
-  # This handles the case where config has placeholder defaults from env() calls
+  # A value the connection sets wins. The session's variables, then the
+  # project's .env, fill only what it leaves out, so S3_BUCKET or AWS_* never
+  # redirect a named bucket.
   resolve_value <- function(config_val, env_vars, default = "") {
-    # First try env vars (they take precedence), then the project's .env
+    if (is.character(config_val) && length(config_val) == 1 && !is.na(config_val) && nzchar(config_val)) {
+      return(config_val)
+    }
     for (env_var in env_vars) {
       val <- Sys.getenv(env_var, "")
       if (nchar(val) > 0) return(val)
@@ -42,10 +45,6 @@ NULL
     for (env_var in env_vars) {
       val <- unname(dotenv_values[env_var])
       if (length(val) == 1 && !is.na(val) && nchar(val) > 0) return(val)
-    }
-    # Fall back to config value if non-empty
-    if (!is.null(config_val) && nchar(config_val) > 0) {
-      return(config_val)
     }
     default
   }

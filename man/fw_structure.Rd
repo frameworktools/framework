@@ -57,8 +57,11 @@ an ignored folder shows its file count. \code{.git} is always left out.
 
 A private folder (named \code{private} or ending in \verb{_private}, or a settings
 folder marked private, as \code{\link[=publish]{publish()}} checks) shows its file count, not
-its contents. So does a folder below \code{depth}. Symbolic links show as
-files and are never followed. File counts stop at 10,000.
+its contents. So does a folder below \code{depth}, and a folder with its own
+git repository (a nested repository or submodule), whose ignore rules
+the project's git doesn't apply. Symbolic links show as files and are
+never followed. File counts stop at 10,000. A path git ignores that no
+name on disk matches is an error.
 }
 \examples{
 \donttest{

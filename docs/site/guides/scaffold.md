@@ -30,7 +30,8 @@ Or call `framework::scaffold()`, which attaches `framework` when it is not attac
 8. **Attaches packages** marked `auto_attach: true`.
 9. **Sources `functions/*.R`** in alphabetical order.
 10. **Sources `scaffold.R`** at the project root when present.
-11. **Creates the initial Git commit** (`"Project initialized."`) if the repository has zero commits and Git identity is configured.
+
+`scaffold()` makes no Git commits. `project_create()` makes the first one.
 
 ## Session environment
 

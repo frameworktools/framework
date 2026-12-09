@@ -68,6 +68,11 @@
 # --- Sources ---------------------------------------------------------------------
 
 .skill_source <- function(name, identity, channel, bundle, known = character(), version = NULL, server = NULL) {
+  # The name becomes a folder name: one plain path segment
+  if (!is.character(name) || length(name) != 1L || is.na(name) ||
+      !grepl("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", name)) {
+    stop("Invalid skill name: ", encodeString(as.character(name)[1]), call. = FALSE)
+  }
   hash <- if (!is.null(bundle)) .skill_hash(bundle)
   list(name = name, identity = identity, channel = channel,
        version = if (identical(channel, "cloud")) as.integer(version) else NULL,
