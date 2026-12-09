@@ -143,8 +143,32 @@
   c(seq_len(slice$first), if (slice$last > 0L) seq.int(n - slice$last + 1L, n))
 }
 
+# A data frame with nested data-frame and matrix columns spread into
+# columns of their own: b$x becomes "b.x", a matrix column m becomes "m.1",
+# "m.2" (or "m.<colname>")
+#' @keywords internal
+.fw_artifact_flat_columns <- function(data) {
+  nested <- vapply(data, function(column) is.data.frame(column) || is.matrix(column), logical(1))
+  if (!any(nested)) return(data)
+  parts <- lapply(seq_along(data), function(i) {
+    column <- data[[i]]
+    name <- names(data)[i]
+    if (is.data.frame(column)) {
+      inner <- .fw_artifact_flat_columns(column)
+      return(stats::setNames(as.list(inner), paste0(name, ".", names(inner))))
+    }
+    if (is.matrix(column)) {
+      labels <- colnames(column) %||% as.character(seq_len(ncol(column)))
+      return(stats::setNames(lapply(seq_len(ncol(column)), function(j) column[, j]), paste0(name, ".", labels)))
+    }
+    stats::setNames(list(column), name)
+  })
+  structure(do.call(c, parts), class = "data.frame", row.names = .set_row_names(nrow(data)))
+}
+
 #' @keywords internal
 .fw_artifact_table <- function(data, title = "Table", role = NULL, summaries = FALSE, slice = NULL) {
+  data <- .fw_artifact_flat_columns(data)
   if (ncol(data) == 0L) stop("Artifact tables require at least one column.", call. = FALSE)
   # Summaries for the first 200 columns, as framework-py sends
   columns <- lapply(seq_along(data), function(i) {

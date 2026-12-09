@@ -432,8 +432,10 @@ cache_remember <- function(name, expr, file = NULL, expire_after = NULL, refresh
     dependencies <- state$carried
   }
 
+  # Forcing the promise evaluates expr once, in the caller's frame. eval() of
+  # the result would evaluate a value that is itself a call a second time.
   value <- tryCatch(
-    eval(expr, envir = parent.frame()),
+    expr,
     error = function(e) {
       stop(sprintf("Failed to evaluate expression: %s", e$message))
     }

@@ -74,14 +74,18 @@
     if (mysql) sprintf("%s(?:\\\\[\\s\\S]|[^%s\\\\]+|%s%s)*+%s?", q, q, q, q, q)
     else sprintf("%s(?:[^%s]+|%s%s)*+%s?", q, q, q, q, q)
   }
+  postgres <- driver == "postgres"
   pattern <- paste(c(
     "--[^\\n]*",
     if (mysql) "#[^\\n]*",
     "/\\*[\\s\\S]*?(?:\\*/|\\z)",
+    # PostgreSQL escape strings, such as E'it\'s', take backslash escapes
+    if (postgres) "(?<![A-Za-z0-9_$])[Ee]'(?:\\\\[\\s\\S]|[^'\\\\]+|'')*+'?",
     quoted("'"), quoted("\""), quoted("`"),
-    if (driver == "postgres") "\\$([A-Za-z_][A-Za-z0-9_]*|)\\$[\\s\\S]*?(?:\\$\\1\\$|\\z)",
+    if (postgres) "\\$([A-Za-z_][A-Za-z0-9_]*|)\\$[\\s\\S]*?(?:\\$\\1\\$|\\z)",
     ";",
-    "[^;'\"`$/#-]+",
+    # Plain text, stopping before an E that opens an escape string
+    if (postgres) "(?:[^;'\"`$/#Ee-]|[Ee](?!'))+" else "[^;'\"`$/#-]+",
     "[\\s\\S]"
   ), collapse = "|")
   tokens <- .fw_sql_tokens(text, pattern)

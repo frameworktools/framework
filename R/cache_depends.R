@@ -61,7 +61,8 @@
 }
 
 # A value without the source references R keeps for functions typed or
-# sourced with keep.source, so a function hashes the same in every session.
+# sourced with keep.source, or the byte code it adds once it compiles one, so
+# a function hashes the same in every session.
 # Functions inside lists are stripped too. A value with no function in it is
 # returned unchanged, so its hash is the one recorded before.
 #' @keywords internal
@@ -75,7 +76,9 @@
       item <- value[[i]]
       if (is.function(item) || is.list(item)) {
         stripped <- .fw_strip_srcref(item)
-        if (!identical(stripped, item, ignore.srcref = FALSE)) value[[i]] <- stripped
+        # Byte code counts as a change: a function R has compiled (after a
+        # few calls) would otherwise keep it and hash differently
+        if (!identical(stripped, item, ignore.srcref = FALSE, ignore.bytecode = FALSE)) value[[i]] <- stripped
       }
     }
   }
