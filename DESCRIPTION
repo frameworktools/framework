@@ -29,6 +29,7 @@ Suggests:
     bayesplot,
     bit64,
     brms,
+    callr,
     gt,
     gtsummary,
     flextable,

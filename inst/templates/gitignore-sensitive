@@ -56,6 +56,8 @@
 
 # Temporary processing directories
 **/cache/**
+# targets store (cached objects can hold private data)
+_targets/
 **/scratch/**
 **/tmp/**
 **/temp/**

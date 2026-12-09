@@ -1,4 +1,31 @@
-# framework (development version)
+# framework 2.1.10
+
+`targets` pipelines share `framework.db`, plus security, publishing, data,
+and settings fixes.
+
+`targets` pipelines:
+
+* The starter `_targets.R` for the `targets` tool loads `framework` and calls
+  `scaffold()`. The prior starter left `framework` unloaded, so its example
+  failed. Its commented examples resolve catalog paths outside the targets, so
+  a catalog edit that points an entry to another file reruns its targets. The
+  examples track a catalog entry's file and a saved table as file targets. A
+  comment notes that parallel workers attach only the packages in
+  `tar_option_set()`.
+* Every `.gitignore` template ignores `_targets/` because the store's cached
+  objects can hold private data. `adopt()` adds the same rule.
+* Connections to `framework.db` wait up to 30 seconds for another process's
+  lock. Parallel workers, such as `targets` under `crew`, previously failed
+  with "database is locked" when writing integrity and output records.
+* Record writes to `framework.db` for data integrity, results, cache, and
+  metadata take the write lock before checking for an existing row. Two
+  workers recording the same name at once previously failed with "UNIQUE
+  constraint failed".
+* SQLite connections from `db_connect()` and `db_query()`, including the
+  `framework` connection, wait up to 30 seconds for another process's lock.
+* `data_read()` creates `framework.db` tables when called with a catalog name
+  in a project that has never run `scaffold()`. Previously it warned "no such
+  table: data" and skipped the integrity record.
 
 Security and publishing fixes:
 
@@ -30,13 +57,11 @@ Security and publishing fixes:
 * `publish(to = "github")` stops when git stages nothing, such as an ignored
   `published/` folder, instead of reporting a URL.
 * Skill paths with a backslash and unsafe skill names are refused.
-  `.DS_Store`, `Thumbs.db`, `desktop.ini`, and `._*` files no longer mark a
-  skill edited.
+  `.DS_Store`, `Thumbs.db`, `ehthumbs.db`, `desktop.ini`, `Icon\r`, and
+  `._*` files no longer mark a skill edited, and skill hashes skip them.
 * `pull_data_registry()` refuses entries whose paths leave the project.
 
-Data, settings, and config fixes.
-
-Changes:
+Data, settings, and config fixes:
 
 * `data_save()` and `data_add()` from a subfolder update a split data
   catalog (`data: settings/data.yml`) at the project root, not a stray copy

@@ -30,12 +30,26 @@
   }
 
   flags <- if (read_only) RSQLite::SQLITE_RO else RSQLite::SQLITE_RWC
-  tryCatch(
+  con <- tryCatch(
     {
-      DBI::dbConnect(RSQLite::SQLite(), db_path, flags = flags)
+      # Match .fw_db_connect(): RSQLite sets PRAGMA synchronous during
+      # dbConnect() before a busy timeout exists. Defer synchronous = OFF
+      # until after setting busy_timeout.
+      DBI::dbConnect(RSQLite::SQLite(), db_path, flags = flags, synchronous = NULL)
     },
     error = \(e) stop(sprintf("Failed to connect to SQLite database: %s", e$message))
   )
+  # Other processes, such as parallel workers, can hold the file's lock
+  tryCatch({
+    DBI::dbExecute(con, "PRAGMA busy_timeout = 30000")
+    # PRAGMA synchronous only affects writes. A read-only connection does
+    # not write.
+    if (!read_only) DBI::dbExecute(con, "PRAGMA synchronous = OFF")
+  }, error = function(e) {
+    DBI::dbDisconnect(con)
+    stop(sprintf("Failed to connect to SQLite database: %s", e$message))
+  })
+  con
 }
 
 #' Whether a connection was opened read-only

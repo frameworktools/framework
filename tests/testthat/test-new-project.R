@@ -29,6 +29,11 @@ test_that("tools, package sets, and skill sets are applied", {
   expect_true(settings$tools$quarto_slides)
   expect_true(settings$tools$targets)
   expect_true(file.exists(file.path(dir, "_targets.R")))
+  # The starter loads framework so its targets can read the catalog
+  starter <- readLines(file.path(dir, "_targets.R"))
+  expect_true(all(c("library(framework)", "scaffold()") %in% starter))
+  expect_silent(parse(text = starter))
+  expect_true("_targets/" %in% readLines(file.path(dir, ".gitignore")))
   pkgs <- vapply(settings$packages$default_packages, `[[`, "", "name")
   expect_true(all(c("targets", "dplyr", "lubridate") %in% pkgs))
   skills <- list.files(file.path(dir, ".claude", "skills"))

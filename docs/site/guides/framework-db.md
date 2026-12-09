@@ -9,7 +9,9 @@ description: 'Local SQLite metadata database for hashes, caches, and saved resul
 
 Every Framework project uses a local `framework.db` SQLite database at the project root to record data integrity hashes, cache metadata, saved outputs, and connection bookkeeping.
 
-New projects do not contain `framework.db` until the first `scaffold()`, `bootstrap()`, cache write, or `save_*()` call creates it. Both `scaffold()` and `bootstrap()` migrate missing tables when Framework is upgraded.
+New projects do not contain `framework.db` until the first `scaffold()`, `bootstrap()`, cache write, `save_*()` call, or `data_read()` with a catalog name creates it. Each of these creates missing tables. `scaffold()` and `bootstrap()` also migrate tables when Framework is upgraded.
+
+Multiple R processes, such as `targets` workers under a `crew` controller, can write to `framework.db` concurrently. Each write waits up to 30 seconds for another process's lock.
 
 Project `.gitignore` templates exclude `framework.db`, `framework.db-wal`, and `framework.db-shm` because the database tracks machine-local state.
 

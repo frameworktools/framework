@@ -893,32 +893,33 @@ data_spec_get <- function(path) {
 #' @keywords internal
 .update_data_with_hash <- function(name, hash) {
   con <- .get_db_connection()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
   now <- lubridate::now()
 
-  # Check if entry exists
-  entry_exists <- DBI::dbGetQuery(
-    con,
-    "SELECT 1 FROM data WHERE name = ?",
-    list(name)
-  )
-
-  if (nrow(entry_exists) > 0) {
-    # Update existing entry
-    DBI::dbExecute(
+  .fw_db_write(con, {
+    entry_exists <- DBI::dbGetQuery(
       con,
-      "UPDATE data SET hash = ?, last_read_at = ?, updated_at = ? WHERE name = ?",
-      list(hash, now, now, name)
+      "SELECT 1 FROM data WHERE name = ?",
+      list(name)
     )
-  } else {
-    # Insert new entry
-    DBI::dbExecute(
-      con,
-      "INSERT INTO data (name, hash, last_read_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-      list(name, hash, now, now, now)
-    )
-  }
 
-  DBI::dbDisconnect(con)
+    if (nrow(entry_exists) > 0) {
+      # Update existing entry
+      DBI::dbExecute(
+        con,
+        "UPDATE data SET hash = ?, last_read_at = ?, updated_at = ? WHERE name = ?",
+        list(hash, now, now, name)
+      )
+    } else {
+      # Insert new entry
+      DBI::dbExecute(
+        con,
+        "INSERT INTO data (name, hash, last_read_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        list(name, hash, now, now, now)
+      )
+    }
+  })
+  invisible(NULL)
 }
 
 #' Get suggestions for available data paths

@@ -73,7 +73,7 @@ NULL
   comment <- comment %||% NA_character_
   hash <- paste0(as.character(hash))
 
-  tryCatch({
+  tryCatch(.fw_db_write(con, {
     # A row from before results were keyed by path takes the new name
     found <- DBI::dbGetQuery(con, "SELECT id FROM results WHERE name = ?", list(name))
     if (nrow(found) == 0 && !identical(legacy, name)) {
@@ -93,7 +93,7 @@ NULL
         list(name, type, as.integer(public), 0L, comment, hash, now, now)
       )
     }
-  }, error = function(e) {
+  }), error = function(e) {
     # Silently skip database errors - don't fail the save operation
     NULL
   })
