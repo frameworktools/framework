@@ -31,11 +31,6 @@ configured packages, functions, and settings.
 \item \strong{Loads packages} - Attaches all configured packages
 \item \strong{Sources functions} - Loads all \code{.R} files from \verb{functions/} directory
 \item \strong{Sources scaffold.R} - Runs the project's \code{scaffold.R}, if there is one
-\item \strong{Makes the first git commit} - In a git repository with no commits
-yet, stages every file \code{.gitignore} allows and commits it as
-"Project initialized." This covers projects whose creation skipped that
-commit, for example when git had no user name or email. Repositories
-with commits are left alone.
 }
 
 After \code{scaffold()} completes, you have access to:
