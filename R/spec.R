@@ -156,7 +156,7 @@ spec_check <- function(spec) {
   }
 
   check_path <- function(path, where) {
-    if (!.spec_is_safe_path(path)) add("%s: path '%s' must be relative and stay inside the project", where, path)
+    if (!.spec_is_safe_path(path)) add("%s: path '%s' must be relative, stay inside the project, and stay out of .git", where, path)
   }
   for (key in names(spec$directories)) check_path(spec$directories[[key]], paste0("directories.", key))
   for (key in names(spec$render_dirs)) check_path(spec$render_dirs[[key]], paste0("render_dirs.", key))
@@ -471,11 +471,15 @@ spec_check <- function(spec) {
   paste(c(base, extra), collapse = "\n")
 }
 
+# A relative path that stays inside the project and out of any .git folder
+# (any case; Windows drops trailing dots and spaces), where a file such as
+# .git/config or .git/hooks/* would make git run commands
 .spec_is_safe_path <- function(path) {
-  is.character(path) && length(path) == 1 && nzchar(path) &&
+  is.character(path) && length(path) == 1 && !is.na(path) && nzchar(path) &&
     !grepl("^(/|[A-Za-z]:|~)", path) &&
     !grepl("\\\\", path) &&
-    !any(strsplit(path, "/", fixed = TRUE)[[1]] == "..")
+    !any(strsplit(path, "/", fixed = TRUE)[[1]] == "..") &&
+    !any(grepl("^\\.git[. ]*$", strsplit(path, "/", fixed = TRUE)[[1]], ignore.case = TRUE))
 }
 
 .spec_skill_name <- function(content) {

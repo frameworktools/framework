@@ -626,7 +626,7 @@ project_create <- function(
     return(TRUE)
   }
   status <- suppressWarnings(system2(
-    "git", c("-C", shQuote(project_dir), "check-ignore", "-q", ".env"),
+    "git", c("-c", "core.fsmonitor=false", "-C", shQuote(project_dir), "check-ignore", "-q", ".env"),
     stdout = FALSE, stderr = FALSE
   ))
   identical(as.integer(status), 0L)
@@ -879,8 +879,14 @@ duplicate its content in this file.
   on.exit(setwd(old_wd))
   setwd(project_dir)
 
+  # git runs no fsmonitor command and no hooks while creation stages and
+  # commits files it didn't write itself
+  git <- function(args, ...) {
+    system2("git", c("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", args), ...)
+  }
+
   # Initialize git
-  system2("git", c("init"), stdout = FALSE, stderr = FALSE)
+  git(c("init"), stdout = FALSE, stderr = FALSE)
   message("  Initialized git repository")
 
   # Never stage secrets, whatever .gitignore content the caller supplied
@@ -895,12 +901,12 @@ duplicate its content in this file.
   }
 
   # Stage all files
-  add_result <- system2("git", c("add", "."), stdout = TRUE, stderr = TRUE)
+  add_result <- git(c("add", "."), stdout = TRUE, stderr = TRUE)
 
   # Create initial commit with proper message formatting
   # Skip if git identity is missing to avoid hard failures
-  user_name <- system2("git", c("config", "user.name"), stdout = TRUE, stderr = TRUE)
-  user_email <- system2("git", c("config", "user.email"), stdout = TRUE, stderr = TRUE)
+  user_name <- git(c("config", "user.name"), stdout = TRUE, stderr = TRUE)
+  user_email <- git(c("config", "user.email"), stdout = TRUE, stderr = TRUE)
   missing_identity <- identical(attr(user_name, "status"), 1) || identical(attr(user_email, "status"), 1) ||
     (length(user_name) == 0 || !nzchar(user_name)) ||
     (length(user_email) == 0 || !nzchar(user_email))
@@ -912,7 +918,7 @@ duplicate its content in this file.
     writeLines("Initial commit from Framework", msg_file)
     on.exit(unlink(msg_file), add = TRUE)
 
-    commit_result <- system2("git", c("commit", "-F", msg_file), stdout = TRUE, stderr = TRUE)
+    commit_result <- git(c("commit", "-F", msg_file), stdout = TRUE, stderr = TRUE)
     status <- attr(commit_result, "status")
     if (is.null(status) || identical(status, 0)) {
       message("  Created initial commit")

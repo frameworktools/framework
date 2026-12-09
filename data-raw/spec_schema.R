@@ -33,7 +33,9 @@ map_of <- function(value, key_pattern = NULL, ...) {
 arr <- function(items, ...) list(type = "array", items = items, ...)
 
 KEY <- "^[a-z][a-z0-9_]*$"
-REL_PATH <- "^(?!/)(?!.*(^|/)\\.\\.(/|$))[^\\\\]+$"
+# Relative, no "..", no backslash, and no .git segment in any case (Windows
+# drops trailing dots and spaces), so a layer cannot write .git/config or hooks
+REL_PATH <- "^(?!/)(?!.*(^|/)\\.\\.(/|$))(?!(.*/)?\\.[Gg][Ii][Tt][. ]*(/|$))[^\\\\]+$"
 SKILL_NAME <- "^[a-z0-9]+(-[a-z0-9]+)*$"
 ENV_NAME <- "^[A-Za-z_][A-Za-z0-9_]*$"
 # A data catalog name in dot notation, such as inputs.raw.survey
