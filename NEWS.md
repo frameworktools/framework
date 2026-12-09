@@ -1,3 +1,33 @@
+# framework (development version)
+
+`targets` pipelines: the starter `_targets.R` loads `framework` and calls
+`scaffold()`, `_targets/` is gitignored, and parallel workers share
+`framework.db`.
+
+Changes:
+
+* The starter `_targets.R` for the `targets` tool loads `framework` and calls
+  `scaffold()`. The prior starter left `framework` unloaded, so its example
+  failed. Its commented examples resolve catalog paths outside the targets, so
+  a catalog edit that points an entry to another file reruns its targets. The
+  examples track a catalog entry's file and a saved table as file targets. A
+  comment notes that parallel workers attach only the packages in
+  `tar_option_set()`.
+* Every `.gitignore` template ignores `_targets/` because the store's cached
+  objects can hold private data. `adopt()` adds the same rule.
+* Connections to `framework.db` wait up to 30 seconds for another process's
+  lock. Parallel workers, such as `targets` under `crew`, previously failed
+  with "database is locked" when writing integrity and output records.
+* Record writes to `framework.db` for data integrity, results, cache, and
+  metadata take the write lock before checking for an existing row. Two
+  workers recording the same name at once previously failed with "UNIQUE
+  constraint failed".
+* SQLite connections from `db_connect()` and `db_query()`, including the
+  `framework` connection, wait up to 30 seconds for another process's lock.
+* `data_read()` creates `framework.db` tables when called with a catalog name
+  in a project that has never run `scaffold()`. Previously it warned "no such
+  table: data" and skipped the integrity record.
+
 # framework 2.1.9
 
 Transparent figures: published plots have no canvas, so they take the color of

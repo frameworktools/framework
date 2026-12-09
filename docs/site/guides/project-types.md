@@ -174,6 +174,41 @@ new_project("study", "~/code/study", tools = c(quarto = FALSE, renv = TRUE))
 
 Skill sets default to `framework` and `ggplot2`. Pass `offline = TRUE` to skip Framework Cloud requests.
 
+### targets pipelines
+
+The `targets` tool writes a starter `_targets.R` that loads `framework` and calls `scaffold()`. Pipeline targets can then call `data_read()`, `save_table()`, and other Framework functions. Every project type gitignores `_targets/` because its cached objects can hold private data.
+
+`targets` does not track the file behind a catalog name. Track the file path as a file target and read the catalog entry by name:
+
+```r
+tar_option_set(packages = c("framework", "dplyr"))
+
+visits_path <- data_info("inputs.raw.visits")$path
+
+list(
+  tar_target(visits_file, visits_path, format = "file"),
+  tar_target(visits, {
+    visits_file
+    data_read("inputs.raw.visits")
+  }),
+  tar_target(visits_table, save_table(visits, "visits"), format = "file")
+)
+```
+
+`visits_path` is resolved outside the targets. A catalog edit that points `inputs.raw.visits` to another file then reruns the targets. `save_table()`, `save_figure()`, and `save_model()` return the paths they write, so their targets take `format = "file"`.
+
+`scaffold()` runs once in the main process. Parallel workers attach only the packages in `tar_option_set(packages = ...)`, so list each package the targets call. Parallel workers, including `crew` workers, share `framework.db`. Each worker waits up to 30 seconds for another process's lock. Use the `targets` store for pipeline caching instead of `cache_remember()`.
+
+For a custom directory layout, start from the `bare` structure: `new_project("study", "~/code/study", type = "bare", tools = "targets")`. The project includes `settings.yml`, `_targets.R`, and `.gitignore` without `inputs/`, `outputs/`, or `notebooks/` directories. `save_table()`, `save_figure()`, and `save_model()` create `outputs/<kind>/` on first save. Override the output directories in `settings.yml`:
+
+```yaml
+default:
+  directories:
+    outputs_tables: results
+    outputs_figures: results/figures
+    outputs_models: results/models
+```
+
 ## Shared components
 
 Every non-bare structure includes:

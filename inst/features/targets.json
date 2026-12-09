@@ -23,7 +23,7 @@
     },
     "files": {
       "_targets.R": {
-        "content": "library(targets)\n\ntar_option_set(packages = character())\n\nlist(\n  # tar_target(raw, data_read(\"inputs.raw.example\"))\n)\n"
+        "content": "library(targets)\nlibrary(framework)\n\n# Load settings, .env, and the project's packages.\nscaffold()\n\n# Parallel workers, such as crew workers, attach only these packages.\n# Add the packages your targets call.\ntar_option_set(packages = \"framework\")\n\n# Resolve catalog paths here so a catalog path edit reruns downstream targets.\n# raw_path <- data_info(\"inputs.raw.example\")$path\n\nlist(\n  # Track a catalog entry's file so file edits rerun downstream targets.\n  # tar_target(raw_file, raw_path, format = \"file\"),\n  # tar_target(raw, {\n  #   raw_file\n  #   data_read(\"inputs.raw.example\")\n  # }),\n  # save_table(), save_figure(), and save_model() return the paths they write.\n  # tar_target(raw_table, save_table(raw, \"raw\"), format = \"file\")\n)\n"
       }
     },
     "tools": {
