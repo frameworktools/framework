@@ -99,14 +99,16 @@ data_save <- function(data, path, type = NULL, delimiter = "comma", locked = FAL
       ), call. = FALSE)
     }
     type <- entry_type
-    if (identical(type, "csv") && !is.null(entry$delimiter)) {
-      if (delimiter_given && !identical(delimiter, entry$delimiter)) {
+    # A tsv entry without a delimiter is tab-delimited, as data_read() reads it
+    entry_delimiter <- entry$delimiter %||% if (identical(entry$type, "tsv")) "tab"
+    if (identical(type, "csv") && !is.null(entry_delimiter)) {
+      if (delimiter_given && !identical(delimiter, entry_delimiter)) {
         stop(sprintf(
           "'%s' is %s-delimited in the data catalog, but delimiter is '%s'. Leave delimiter out to save it as its entry says, or save it under another name.",
-          path, entry$delimiter, delimiter
+          path, entry_delimiter, delimiter
         ), call. = FALSE)
       }
-      delimiter <- entry$delimiter
+      delimiter <- entry_delimiter
     }
     if (!type %in% c("csv", "rds")) {
       stop(sprintf(
@@ -430,6 +432,7 @@ data_add <- function(file_path, name = NULL, type = NULL, delimiter = "comma",
   }
 
   # Generate name from file path if not provided
+  name_given <- !is.null(name)
   if (is.null(name)) {
     # Try to make a sensible dot-notation name from the path
     # e.g., "inputs/raw/survey.csv" -> "inputs.raw.survey"
@@ -462,6 +465,19 @@ data_add <- function(file_path, name = NULL, type = NULL, delimiter = "comma",
       # Use filename without directory structure
       name <- name_base
       message(sprintf("Note: Using '%s' as data name. Consider specifying a more descriptive name.", name))
+    }
+  }
+
+  # A derived name is the file name under its folder key, so
+  # inputs/raw/2024/survey.csv and inputs/raw/2025/survey.csv both derive
+  # inputs.raw.survey. Don't repoint an entry to another file by accident.
+  if (!name_given) {
+    existing <- tryCatch(.fw_save_catalog_entry(name), error = function(e) NULL)
+    if (!is.null(existing) && !.fw_same_file(.fw_project_path(existing$path), file_path)) {
+      stop(sprintf(
+        "'%s' already names %s. Pass name = to add %s under another name.",
+        name, .fw_project_relative_path(existing$path), .fw_project_relative_path(file_path)
+      ), call. = FALSE)
     }
   }
 
@@ -805,7 +821,9 @@ data_add <- function(file_path, name = NULL, type = NULL, delimiter = "comma",
   # Determine if `data` is a path or inline
   is_external <- is.character(data_source) && length(data_source) == 1
   if (is_external) {
-    data_path <- data_source
+    # Relative to the project root, not the working directory, so a save
+    # from notebooks/ updates settings/data.yml at the root
+    data_path <- if (.fw_is_absolute_path(data_source)) data_source else file.path(dirname(config_path), data_source)
     current <- if (file.exists(data_path)) {
       tryCatch({
         external_content <- .fw_read_yaml(data_path)

@@ -4,10 +4,12 @@
 \alias{bootstrap_project_init}
 \title{Bootstrap project initialization file}
 \usage{
-bootstrap_project_init(output_file = "init.R")
+bootstrap_project_init(output_file = "init.R", overwrite = FALSE)
 }
 \arguments{
 \item{output_file}{Path where init.R should be written. Default: "init.R"}
+
+\item{overwrite}{Replace an existing file. Default: FALSE, an error.}
 }
 \value{
 Invisibly returns TRUE on success

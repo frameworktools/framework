@@ -485,7 +485,8 @@ view_create <- function(x, title = NULL, max_rows = 5000) {
     # For other objects, use Prism.js for syntax highlighting
     if (is.list(x) || is.environment(x)) {
       # For lists and environments, convert to YAML format
-      yaml_str <- yaml::as.yaml(x)
+      # A model (lm) holds formulas and environments YAML can't write
+      yaml_str <- tryCatch(yaml::as.yaml(x), error = function(e) "# No YAML view for this object. See the R tab.\n")
       r_str <- paste(capture.output(str(x)), collapse = "\n")
 
       yaml_highlighted <- prismjs::prism_highlight_text(yaml_str, language = "yaml")

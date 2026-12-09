@@ -519,21 +519,43 @@ upgrade <- function(path = ".", dry_run = TRUE, backup = TRUE, type = NULL, move
 .upgrade_connections <- function(ctx) {
   file <- .upgrade_split_file(ctx, "connections")
   if (is.null(file)) {
+    # Migrate inline connections in an old layout in place, including
+    # 1.1.0's nested connections: {options:, connections:}. Every
+    # environment section is migrated, so production: keeps its own hosts,
+    # and the section's options: default_connection becomes default_database.
     raw <- .upgrade_yaml(ctx, ctx$main)
-    connections <- .upgrade_section(raw)$connections
-    if (!is.list(connections) || !.upgrade_legacy_connections(list(connections = connections))) {
-      .upgrade_secret_note(ctx, list(connections = connections), ctx$main)
+    scoped <- .has_environment_sections(raw)
+    envs <- if (scoped) names(raw) else NA_character_
+    text <- paste(.upgrade_read(ctx, ctx$main), collapse = "\n")
+    changes <- character()
+    default_migrated <- NULL
+    # Connections a section writes itself, not ones it merges in (<<: *default)
+    own <- tryCatch(yaml::yaml.load(.fw_yaml_neutral(text)), error = function(e) raw)
+    for (env in envs) {
+      section <- if (is.na(env)) raw else raw[[env]]
+      if (!is.na(env) && env != "default" && !(is.list(own[[env]]) && "connections" %in% names(own[[env]]))) next
+      connections <- if (is.list(section)) section$connections
+      if (!is.list(connections) || !.upgrade_legacy_connections(list(connections = connections))) next
+      options <- if (is.list(section$options)) section$options
+      migrated <- .upgrade_migrate_connections(list(connections = connections, options = options))
+      if (!is.na(env) && env != "default") {
+        # An environment overlays default: a null or empty key would remove
+        # or blank what default sets
+        migrated <- migrated[vapply(migrated, function(x) !is.null(x) && length(x) > 0, logical(1))]
+      } else {
+        default_migrated <- migrated
+      }
+      text <- .upgrade_yaml_set(ctx, ctx$main, text, c(if (!is.na(env)) env, "connections"), migrated)
+      change <- .upgrade_connections_change(migrated)
+      changes <- c(changes, if (scoped) paste0(env, ": ", change) else change)
+    }
+    if (length(changes) == 0) {
+      .upgrade_secret_note(ctx, list(connections = .upgrade_section(raw)$connections), ctx$main)
       return(invisible())
     }
-    # Migrate inline connections in an old layout in place, including
-    # 1.1.0's nested connections: {options:, connections:}
-    migrated <- .upgrade_migrate_connections(list(connections = connections))
-    keys <- if (.has_environment_sections(raw)) c("default", "connections") else "connections"
-    text <- paste(.upgrade_read(ctx, ctx$main), collapse = "\n")
-    new <- .upgrade_yaml_set(ctx, ctx$main, text, keys, migrated)
-    lines <- strsplit(sub("\n$", "", new), "\n", fixed = TRUE)[[1]]
-    .upgrade_write(ctx, "connections", ctx$main, lines, .upgrade_connections_change(migrated))
-    .upgrade_secret_note(ctx, list(connections = migrated), ctx$main)
+    lines <- strsplit(sub("\n$", "", text), "\n", fixed = TRUE)[[1]]
+    .upgrade_write(ctx, "connections", ctx$main, lines, paste(changes, collapse = "; "))
+    .upgrade_secret_note(ctx, list(connections = default_migrated %||% .upgrade_section(raw)$connections), ctx$main)
     return(invisible())
   }
   raw <- .upgrade_yaml(ctx, file)

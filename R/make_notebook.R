@@ -377,7 +377,7 @@ make_notebook <- function(name,
 # A Jupyter notebook for the R kernel (IRkernel) that starts with scaffold()
 #' @keywords internal
 .make_jupyter_notebook <- function(name, dir = NULL, subdir = NULL, overwrite = FALSE, title = NULL) {
-  base <- .slugify(sub("\\.ipynb$", "", name, ignore.case = TRUE))
+  base <- .notebook_check_stem(.slugify(sub("\\.ipynb$", "", name, ignore.case = TRUE)), name)
   dir <- dir %||% .get_notebook_dir_from_config()
   if (!is.null(subdir)) dir <- file.path(dir, subdir)
   dir <- .fw_project_path(dir)
@@ -463,12 +463,23 @@ make_notebook <- function(name,
       ext <- "R"
     }
   }
+  .notebook_check_stem(base_name, name)
 
   list(
     name = name_normalized,
     type = type,
     ext = ext
   )
+}
+
+# A slug with no letters or digits would make a file named ".qmd"
+#' @keywords internal
+.notebook_check_stem <- function(stem, name) {
+  if (!grepl("[a-z0-9]", stem)) {
+    stop(sprintf("'%s' has no ASCII letters or digits for a file name. Use a name such as 'analysis'.", name),
+         call. = FALSE)
+  }
+  invisible(stem)
 }
 
 

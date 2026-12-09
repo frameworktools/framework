@@ -58,7 +58,7 @@
         database = config$database,
         uid = config$user,
         pwd = config$password,
-        TrustServerCertificate = "yes",  # For local development
+        TrustServerCertificate = .sqlserver_trust_certificate(config),
         timeout = 10
       )
     },
@@ -76,6 +76,22 @@
       stop(sprintf("Failed to connect to SQL Server database: %s", error_msg), call. = FALSE)
     }
   )
+}
+
+# TrustServerCertificate for the ODBC driver: "yes" only when the connection
+# sets trust_server_certificate: true, for a server with a self-signed
+# certificate (local development). Otherwise the driver checks the certificate.
+#' @keywords internal
+.sqlserver_trust_certificate <- function(config) {
+  value <- config$trust_server_certificate
+  if (is.null(value)) return("no")
+  if (is.character(value) && length(value) == 1) {
+    value <- switch(tolower(trimws(value)), yes = , true = TRUE, no = , false = FALSE, NA)
+  }
+  if (!is.logical(value) || length(value) != 1 || is.na(value)) {
+    stop("trust_server_certificate must be true or false.", call. = FALSE)
+  }
+  if (value) "yes" else "no"
 }
 
 #' Check if a SQL Server database exists

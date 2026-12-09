@@ -307,15 +307,11 @@ message("Framework dev mode active - will load from: %s")
     # 1. Convert to lowercase
     # 2. Convert spaces to hyphens
     # 3. Remove all special characters except hyphens
-    rproj_name <- tolower(project_name)
-    rproj_name <- gsub("\\s+", "-", rproj_name)
-    rproj_name <- gsub("[^a-z0-9-]", "", rproj_name)
+    rproj_name <- .fw_file_stem(project_name)
   } else {
     project_name <- basename(getwd())
     # Apply same sanitization to derived name
-    rproj_name <- tolower(project_name)
-    rproj_name <- gsub("\\s+", "-", rproj_name)
-    rproj_name <- gsub("[^a-z0-9-]", "", rproj_name)
+    rproj_name <- .fw_file_stem(project_name)
   }
 
   # Validate template style files
@@ -644,11 +640,16 @@ message("Framework dev mode active - will load from: %s")
 #' Useful for documentation and understanding how the project was set up.
 #'
 #' @param output_file Path where init.R should be written. Default: "init.R"
+#' @param overwrite Replace an existing file. Default: FALSE, an error.
 #' @return Invisibly returns TRUE on success
 #' @keywords internal
 #' @export
-bootstrap_project_init <- function(output_file = "init.R") {
+bootstrap_project_init <- function(output_file = "init.R", overwrite = FALSE) {
   checkmate::assert_string(output_file, min.chars = 1)
+  checkmate::assert_flag(overwrite)
+  if (file.exists(output_file) && !overwrite) {
+    stop(output_file, " already exists. Use overwrite = TRUE to replace it.", call. = FALSE)
+  }
 
   template_path <- system.file("templates/init.R", package = "framework")
   if (!file.exists(template_path)) {

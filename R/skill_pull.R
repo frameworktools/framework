@@ -200,14 +200,14 @@
   paste0(prefix, if (length(parts)) paste(parts, collapse = ", ") else "none")
 }
 
-# Rewrite the context file's Skills section; only a file with a "## Skills"
-# heading changes
+# Rewrite the context file's Skills section; only a file with a heading that
+# is exactly "## Skills" changes ("## Skills and tools" is the author's)
 .skill_pull_refresh_agents <- function(root, settings, skills, skills_dir) {
   file <- settings$ai$canonical_file %||% "AGENTS.md"
   path <- file.path(root, file)
   if (!file.exists(path)) return(invisible(FALSE))
   text <- paste(readLines(path, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
-  match <- regexpr("(?sm)^## Skills[^\n]*\n.*?(?=\n+## |\n*\\z)", text, perl = TRUE)
+  match <- regexpr("(?sm)^## Skills[ \t]*$.*?(?=\n+## |\n*\\z)", text, perl = TRUE)
   if (match == -1) return(invisible(FALSE))
   section <- paste0("## Skills\n\n", .generate_skills_section(skills = skills, skills_dir = skills_dir, project_dir = root))
   updated <- paste0(substring(text, 1, match - 1), section, substring(text, match + attr(match, "match.length")))

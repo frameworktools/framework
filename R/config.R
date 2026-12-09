@@ -610,18 +610,13 @@ settings_read <- function(settings_file = NULL, environment = NULL) {
           stop(sprintf("Failed to evaluate expression '%s': %s", expr_string, e$message))
         }
       )
-    } else if (grepl("^env\\(.*\\)$", x)) {
-      # Handle env() syntax - cleaner alternative to !expr Sys.getenv()
-      # Extract arguments: env("VAR") or env("VAR", "default")
-      env_args <- gsub("^env\\(\"(.*?)\"(?:,\\s*\"(.*?)\")?\\)$", "\\1,\\2", x)
-      env_args <- strsplit(env_args, ",")[[1]]
-      env_args <- trimws(env_args)
-
-      # Get environment variable with optional default
-      if (length(env_args) == 2 && env_args[2] != "") {
-        Sys.getenv(env_args[1], env_args[2])
+    } else if (!is.null(call <- .fw_env_call(x))) {
+      # env("VAR") or env('VAR', "default"): the same parser the security
+      # checks use, so quotes and commas in the default read as written
+      if (!is.null(call$default) && nzchar(call$default)) {
+        Sys.getenv(call$name, call$default)
       } else {
-        Sys.getenv(env_args[1])
+        Sys.getenv(call$name)
       }
     } else {
       x
@@ -748,7 +743,7 @@ settings_write <- function(settings, settings_file = NULL, section = NULL) {
     value <- if (scoped) current[[env]][[section]] else current[[section]]
 
     # Check if this section uses a split file
-    if (is.character(value) && grepl("^settings/", value)) {
+    if (is.character(value) && length(value) == 1 && grepl("^settings/", value)) {
       # This is a split file, update that instead. Its path is relative to
       # the settings file's folder, not the working directory.
       split_file <- file.path(dirname(settings_file), value)

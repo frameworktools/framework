@@ -89,13 +89,27 @@ data_read <- function(path, delim = NULL, keep_attributes = FALSE, ...) {
     }
   }
 
+  # A file read by path keeps the lock its catalog entry or framework.db
+  # record puts on it, and is checked under that name
+  record_name <- path
+  held <- if (!is.null(direct)) tryCatch(.fw_locked_data_at(path), error = function(e) NULL)
+  if (!is.null(held)) {
+    record_name <- held$name
+    if (identical(held$source, "catalog")) {
+      entry <- tryCatch(data_info(held$name), error = function(e) NULL)
+      if (!is.null(entry)) spec <- entry
+    }
+    spec$locked <- TRUE
+  }
+
   # Check if file exists
   if (!file.exists(spec$path)) {
     stop(.fw_missing_file_message(path, spec$path, by_name = .fw_is_catalog_name(path)), call. = FALSE)
   }
 
-  # Only do hash checking for config-based paths (not direct file paths)
-  if (is.null(direct)) {
+  # Hash checks for catalog names and for files read by path that are locked
+  if (is.null(direct) || !is.null(held)) {
+    path <- record_name
     # Calculate current file hash
     current_hash <- tryCatch(
       .calculate_file_hash(spec$path),
@@ -225,6 +239,10 @@ data_read <- function(path, delim = NULL, keep_attributes = FALSE, ...) {
     )
   }
 
+  # A tsv entry (.tsv, .txt, .dat) is tab-delimited unless delim or the
+  # entry's delimiter says otherwise
+  tsv_delim <- delim %||% (if (!is.null(spec$delimiter) && !is.na(spec$delimiter)) spec$delimiter) %||% "tab"
+
   # Determine delimiter (only for delimited file types)
   if (is.null(delim) && spec$type %in% c("csv", "tsv")) {
     # Use delimiter from spec if available, otherwise guess from extension
@@ -292,7 +310,7 @@ data_read <- function(path, delim = NULL, keep_attributes = FALSE, ...) {
       },
       tsv = {
         do.call(readr::read_delim, c(
-          list(spec$path, show_col_types = FALSE, delim = "\t"),
+          list(spec$path, show_col_types = FALSE, delim = get_delimiter(tsv_delim)),
           read_delim_args
         ))
       },
@@ -548,10 +566,9 @@ data_read_or_cache <- function(path, expire_after = NULL, refresh = FALSE) {
 #' @return The hash of the file as a character string
 #' @keywords internal
 .calculate_file_hash <- function(file_path) {
-  # Read file content
-  content <- readBin(file_path, "raw", n = file.size(file_path))
-  # Calculate hash and convert to character
-  as.character(openssl::sha256(content))
+  # Streamed through a connection, so files over 2 GB hash too. The value is
+  # the same as hashing the file's bytes in memory.
+  as.character(openssl::sha256(file(file_path)))
 }
 
 #' Get data specification from config
