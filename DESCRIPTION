@@ -92,6 +92,7 @@ Suggests:
     ragg,
     rstan,
     rstanarm,
+    stringi,
     survival,
     svglite,
     tibble,
