@@ -161,7 +161,10 @@ test_that("data_add() does not repoint an entry to a file with the same name in 
   writeLines("a\n2", "inputs/raw/2025/survey.csv")
   suppressMessages(data_add("inputs/raw/2024/survey.csv"))
   expect_error(suppressMessages(data_add("inputs/raw/2025/survey.csv")), "2024/survey.csv")
-  expect_identical(data_info("inputs.raw.survey")$path, file.path(getwd(), "inputs/raw/2024/survey.csv"))
+  expect_identical(
+    normalizePath(data_info("inputs.raw.survey")$path, winslash = "/"),
+    normalizePath("inputs/raw/2024/survey.csv", winslash = "/")
+  )
   # Adding the same file again is fine
   expect_no_error(suppressMessages(data_add("inputs/raw/2024/survey.csv")))
   # A name given on purpose repoints

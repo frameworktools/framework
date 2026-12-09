@@ -104,11 +104,18 @@ test_that("scaffold() never commits in an enclosing repository with no commits",
 
 # --- 3. NUL-separated git output ---------------------------------------------
 
+# Windows file names can't hold a double quote or a tab; git quotes the others too
+on_windows <- .Platform$OS.type == "windows"
+
 test_that("the audit sees tracked private files with quoted or non-ASCII names", {
   dir <- local_review_project()
   git <- local_git_repo(dir)
   dir.create("inputs/private", recursive = TRUE)
-  files <- c("inputs/private/café.csv", "inputs/private/a\"b.csv", "inputs/private/tab\there.csv")
+  files <- if (on_windows) {
+    c("inputs/private/café.csv", "inputs/private/a'b.csv", "inputs/private/sp ace.csv")
+  } else {
+    c("inputs/private/café.csv", "inputs/private/a\"b.csv", "inputs/private/tab\there.csv")
+  }
   for (f in files) writeLines("x\n1", f)
   git("add", "-f", "--", shQuote(files))
   writeLines("SECRET=1", "café.env")
@@ -136,19 +143,21 @@ test_that("history checks read renamed and non-ASCII paths", {
   writeLines("x\n1", "inputs/private/café.csv")
   git("add", "-f", "--", shQuote("inputs/private/café.csv"))
   git("commit", "-q", "-m", "one")
-  git("mv", "-f", shQuote("inputs/private/café.csv"), shQuote("inputs/private/a\"b.csv"))
+  renamed <- if (on_windows) "inputs/private/a'b é.csv" else "inputs/private/a\"b.csv"
+  git("mv", "-f", shQuote("inputs/private/café.csv"), shQuote(renamed))
   git("commit", "-q", "-m", "two")
   history <- framework:::.check_git_history(list(inputs_private = "inputs/private"), "csv", "full", FALSE)
-  expect_true(all(enc2utf8(c("inputs/private/café.csv", "inputs/private/a\"b.csv")) %in% history$issues$file))
+  expect_true(all(enc2utf8(c("inputs/private/café.csv", renamed)) %in% history$issues$file))
 })
 
 test_that("the notebook hook reads staged notebooks with unusual names", {
   dir <- local_review_project()
   git <- local_git_repo(dir)
   nb <- '{"cells":[{"cell_type":"code","execution_count":1,"outputs":[],"source":[]}],"metadata":{},"nbformat":4,"nbformat_minor":5}'
-  writeLines(nb, "café \"x\".ipynb")
-  git("add", "--", shQuote("café \"x\".ipynb"))
-  expect_identical(framework:::.hook_notebooks_with_outputs("."), enc2utf8("café \"x\".ipynb"))
+  name <- if (on_windows) "café 'x'.ipynb" else "café \"x\".ipynb"
+  writeLines(nb, name)
+  git("add", "--", shQuote(name))
+  expect_identical(framework:::.hook_notebooks_with_outputs("."), enc2utf8(name))
 })
 
 # --- 4. A settings error blocks the hook ------------------------------------
