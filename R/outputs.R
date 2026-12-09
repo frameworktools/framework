@@ -689,10 +689,15 @@ save_report <- function(file, name = NULL, public = FALSE, overwrite = TRUE, mov
   # Copy or move the file
   tryCatch({
     if (move) {
-      file.rename(file, dest_file)
+      # A rename fails across file systems; copy and remove the original then
+      moved <- suppressWarnings(file.rename(file, dest_file)) ||
+        (isTRUE(file.copy(file, dest_file, overwrite = overwrite)) && file.remove(file))
+      if (!isTRUE(moved)) stop("could not move ", file, " to ", dest_file, call. = FALSE)
       cli::cli_alert_success("Moved report to {.path {dest_file}}")
     } else {
-      file.copy(file, dest_file, overwrite = overwrite)
+      if (!isTRUE(file.copy(file, dest_file, overwrite = overwrite))) {
+        stop("could not copy ", file, " to ", dest_file, call. = FALSE)
+      }
       cli::cli_alert_success("Saved report to {.path {dest_file}}")
     }
 
@@ -839,7 +844,9 @@ save_notebook <- function(file, name = NULL, format = "html", public = FALSE,
     }
 
     # Move output to destination
-    file.copy(output_files[1], dest_file, overwrite = overwrite)
+    if (!isTRUE(file.copy(output_files[1], dest_file, overwrite = overwrite))) {
+      cli::cli_abort("Could not copy the rendered notebook to {.path {dest_file}}")
+    }
 
     cli::cli_alert_success("Saved notebook to {.path {dest_file}}")
 

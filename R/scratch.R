@@ -44,6 +44,9 @@ scratch_capture <- function(x, name = NULL, to = NULL, location = NULL, n = Inf)
     location <- config$directories$scratch %||%
       config$options$data$scratch_dir %||%
       "outputs/private/scratch"
+    # Relative to the project root, so a notebook in notebooks/ writes where
+    # a script in the root does
+    location <- .fw_project_path(location)
   }
 
   # Create directory if it doesn't exist
@@ -59,7 +62,8 @@ scratch_capture <- function(x, name = NULL, to = NULL, location = NULL, n = Inf)
   # Get object name if not provided
   if (is.null(name)) {
     # Try to get the name of the object passed in
-    name <- deparse(substitute(x))
+    # One string, even for an expression deparse() splits over lines
+    name <- paste(deparse(substitute(x)), collapse = " ")
 
     # If it's a pipe expression, try to get the name from the pipe chain
     if (grepl("\\|>", name)) {

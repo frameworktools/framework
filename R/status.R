@@ -183,8 +183,9 @@ status <- function() {
 
     dirs <- config$directories
     for (name in names(dirs)) {
-      path <- dirs[[name]]
-      exists <- dir.exists(path)
+      # A key may list several folders (functions: [functions, helpers])
+      path <- paste(unlist(dirs[[name]]), collapse = ", ")
+      exists <- length(unlist(dirs[[name]])) > 0 && all(dir.exists(unlist(dirs[[name]])))
       # Missing folders are made on first use, as project_info() says
       status <- if (exists) cli::col_green("ok") else cli::col_yellow("lazy")
       message(sprintf("  %s %s -> %s", status, name, path))

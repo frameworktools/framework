@@ -156,7 +156,9 @@ ai_regenerate_context <- function(project_path = ".",
                           ai_file = NULL) {
   # Read settings once. A broken settings file stops here: regenerating
   # from empty settings would quietly wipe the sections.
+  # settings.yml, or config.yml in an older project
   settings_path <- file.path(project_path, "settings.yml")
+  if (!file.exists(settings_path)) settings_path <- file.path(project_path, "config.yml")
   config <- if (file.exists(settings_path)) {
     tryCatch(
       settings_read(settings_path),

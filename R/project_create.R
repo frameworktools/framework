@@ -770,6 +770,15 @@ duplicate its content in this file.
   message("  Created: scaffold.R")
 }
 
+# A file name stem for a project name: lowercase ASCII letters, digits, and
+# hyphens. A name with none of those (a name in another script) gets
+# `fallback`, so files are never named ".Rproj" or ".code-workspace".
+#' @keywords internal
+.fw_file_stem <- function(name, fallback = "project") {
+  stem <- gsub("[^a-z0-9-]", "", gsub("\\s+", "-", tolower(name)))
+  if (grepl("[a-z0-9]", stem)) stem else fallback
+}
+
 #' Convert string to kebab-case
 #' @keywords internal
 .to_kebab_case <- function(str) {
@@ -783,7 +792,8 @@ duplicate its content in this file.
   result <- gsub("-+", "-", result)
   # Remove leading/trailing hyphens
   result <- gsub("^-|-$", "", result)
-  result
+  # A name with no ASCII letters or digits still needs a file name
+  if (!nzchar(result)) "project" else result
 }
 
 # Which editor files scaffold.ide asks for. Every choice but "none" gets an
@@ -962,7 +972,7 @@ duplicate its content in this file.
   if (type == "presentation") {
     presentation_file <- file.path(project_dir, "presentation.qmd")
     presentation_content <- sprintf('---
-title: "%s"
+title: %s
 %s
 date: "`r Sys.Date()`"
 format:
@@ -1020,7 +1030,7 @@ plot(mtcars$mpg, mtcars$hp,
 ## Thank You!
 
 Questions?
-', name, author_lines)
+', .yaml_quote(name), author_lines)
 
     writeLines(presentation_content, presentation_file)
     message("  Created: presentation.qmd")

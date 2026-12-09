@@ -1,3 +1,64 @@
+# framework (development version)
+
+Data, settings, and config fixes.
+
+Changes:
+
+* `data_save()` and `data_add()` from a subfolder update a split data
+  catalog (`data: settings/data.yml`) at the project root, not a stray copy
+  under the working directory.
+* `upgrade()` migrates inline connections in every environment section, so
+  `production:` keeps its own hosts. A section's `options:
+  default_connection` becomes `default_database`.
+* `add_project_to_config()`, `remove_project_from_config()`, and
+  `configure_global(settings)` stop when the global `settings.yml` or
+  `projects.yml` can't be parsed, instead of writing defaults over it.
+* Interactive setup copies settings from the legacy `~/.config/framework`
+  folder only when R's `settings.yml` is absent, and never over an existing
+  file. A blank author name no longer triggers it.
+* `data_read()` by file path checks the lock of the catalog entry or
+  framework.db record for that file, as a read by name does.
+* File hashes stream from disk, so files over 2 GB hash. Hashes are
+  unchanged.
+* `env('VAR')` with single quotes, and defaults with commas
+  (`env("VAR", "a,b")`), resolve in settings.
+* `data_read(path, delim = )` applies to `.txt` and `.dat` files, and to
+  `type: tsv` entries with a `delimiter`.
+* `data_save()` to a `type: tsv` catalog entry writes tabs.
+* `data_add()` with no `name` stops when the derived name already points to
+  another file, such as `inputs/raw/2024/survey.csv` and
+  `inputs/raw/2025/survey.csv`. Pass `name =` to add the second.
+* `pull_skills()` refreshes only a section headed exactly `## Skills`.
+* `save_report()` and `save_notebook()` stop when the copy or move fails,
+  instead of reporting success.
+* A settings file rewritten whole keeps numbers as written: `5000000000`,
+  `1.10`, `0x1F`, and `017` no longer become `NA`, `1.1`, `31`, and `15`.
+* `bootstrap()` writes typed `.env` values with quotes the `.env` reader
+  reads back, so `ab"cd` stays `ab"cd`.
+* SQL Server connections take `trust_server_certificate: true` for a server
+  with a self-signed certificate. Without it the driver checks the
+  certificate; `TrustServerCertificate` was always `yes` before. Connection
+  pools read `false` as false.
+* `publish()` takes a data frame with nested data-frame or matrix columns,
+  spread into `b.x`, `b.y` columns.
+* `status()` lists a directory key with several folders.
+* `settings_write(section = )` replaces a section that holds a list.
+* `scratch_capture()` names long inline expressions, and writes the
+  configured scratch folder under the project root from a subfolder.
+* `view()` shows a model; its YAML tab says there is no YAML view.
+* `cache_remember()` evaluates its expression once; a quoted call is cached
+  as the value. A byte-compiled function in `depends_on` hashes the same as
+  before compiling.
+* `ai_regenerate_context()` reads a legacy `config.yml`, instead of
+  regenerating sections from empty settings.
+* `presentation.qmd` keeps a project title with quotes or backslashes.
+* A project name with no ASCII letters or digits gives `project.Rproj` and
+  `project.code-workspace`. Such a notebook name is an error, not `.qmd`.
+* `bootstrap_project_init()` doesn't replace an existing `init.R` unless
+  `overwrite = TRUE`.
+* `db_execute_file()` keeps PostgreSQL `E'...'` strings with escaped quotes
+  whole.
+
 # framework 2.1.9
 
 Transparent figures: published plots have no canvas, so they take the color of
