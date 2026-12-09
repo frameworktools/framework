@@ -29,6 +29,12 @@ project root.
 For most use cases, prefer \code{db_query()} or \code{db_execute()} which handle
 connection lifecycle automatically.
 }
+\details{
+SQL Server connections check the server's TLS certificate. For a
+server with a self-signed certificate, such as a local development
+server, set \code{trust_server_certificate: true} on the connection. Set
+\code{odbc_driver} to choose the ODBC driver.
+}
 \examples{
 \donttest{
 if (FALSE) {

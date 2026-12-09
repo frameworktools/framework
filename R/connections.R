@@ -16,6 +16,10 @@
 #'   without `read_only: true`. Server databases (postgres, mysql, sqlserver)
 #'   control writes with the database user's permissions, so `TRUE` is an
 #'   error for them and `FALSE` changes nothing.
+#' @details SQL Server connections check the server's TLS certificate. For a
+#'   server with a self-signed certificate, such as a local development
+#'   server, set `trust_server_certificate: true` on the connection. Set
+#'   `odbc_driver` to choose the ODBC driver.
 #' @return A database connection object (DBIConnection)
 #'
 #' @examples

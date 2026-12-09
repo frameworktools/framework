@@ -233,7 +233,8 @@ connections:
     user: app_user
     password: ${SQLSERVER_PASSWORD}
 
-    # For development (self-signed certs):
+    # Off by default: the driver checks the server's certificate.
+    # For a development server with a self-signed certificate:
     trust_server_certificate: true
 ```
 
