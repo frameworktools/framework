@@ -252,9 +252,17 @@
   }
 
   # Commit only this folder; anything else the user staged stays staged
-  .fw_git(top, "add", "-A", "--", shQuote(paths))
+  added <- .fw_git(top, "add", "-A", "--", shQuote(paths))
+  if (!.fw_git_ok(added)) {
+    stop("Nothing published: git could not stage ", rel, ".\n", paste(added, collapse = "\n"), call. = FALSE)
+  }
   unchanged <- .fw_git(top, "diff", "--cached", "--quiet", "--", shQuote(paths))
   if (.fw_git_ok(unchanged)) {
+    # Unchanged is fine only when the last commit already holds the files
+    tracked <- .fw_git(top, "ls-files", "--error-unmatch", "--", shQuote(paths))
+    if (!.fw_git_ok(tracked)) {
+      stop("Nothing published: git doesn't track ", rel, ". Check .gitignore.", call. = FALSE)
+    }
     message("No change in ", rel, "; nothing committed or pushed.")
   } else {
     commit <- .fw_git(top, "commit", "-m", shQuote(paste("Publish", slug)), "--", shQuote(paths))

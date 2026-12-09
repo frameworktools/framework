@@ -194,13 +194,7 @@ new_project <- function(name = NULL, location = NULL, type = NULL, browse = inte
 
   # Open project folder if requested
   if (browse && result$success) {
-    if (Sys.info()["sysname"] == "Darwin") {
-      system2("open", location)
-    } else if (Sys.info()["sysname"] == "Windows") {
-      shell.exec(location)
-    } else {
-      system2("xdg-open", location)
-    }
+    .fw_open_folder(location)
   }
 
   if (result$success) {
@@ -588,4 +582,14 @@ new <- function(name = NULL, location = NULL, type = NULL, browse = interactive(
     connections = defaults$connections,
     env = defaults$env
   )
+}
+
+# Open a folder in the system file browser. system2() pastes its arguments
+# into a shell command, so the path goes as one quoted argument.
+#' @keywords internal
+.fw_open_folder <- function(path, run = system2) {
+  sysname <- Sys.info()[["sysname"]]
+  if (identical(sysname, "Windows") && identical(run, system2)) return(invisible(shell.exec(path)))
+  command <- if (identical(sysname, "Darwin")) "open" else "xdg-open"
+  invisible(run(command, shQuote(path), stdout = FALSE, stderr = FALSE))
 }

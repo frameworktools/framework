@@ -14,7 +14,7 @@ An S3 client object (from aws.s3 package)
 }
 \description{
 Creates an S3 client object using credentials from the connection configuration.
-Credentials are resolved from connection config, falling back to environment variables.
+Values the connection config sets win; environment variables fill the rest.
 Loads .env file if present to ensure env vars are available.
 }
 \keyword{internal}

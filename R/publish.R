@@ -622,6 +622,11 @@ publish <- function(source, dest = NULL, connection = NULL, overwrite = TRUE,
 
   # Resolve S3 connection
   s3_config <- .resolve_s3_connection(connection)
+  # A private upload needs a bucket S3 confirms is private, and no public ACL
+  if (identical(visibility, "private")) {
+    .fw_s3_confirm_private(s3_config)
+    s3_config$private <- TRUE
+  }
 
   # Determine destination
   if (is.null(dest)) {

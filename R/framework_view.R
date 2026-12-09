@@ -472,11 +472,10 @@ view_create <- function(x, title = NULL, max_rows = 5000) {
           htmltools::tags$div(
             id = "struct-tab",
             class = "tab-content",
+            # Text, not HTML: htmltools escapes it, so labels can't inject markup
             htmltools::tags$pre(
               class = "language-r",
-              htmltools::HTML(
-                paste(capture.output(str(x)), collapse = "\n")
-              )
+              paste(capture.output(str(x)), collapse = "\n")
             )
           )
         )

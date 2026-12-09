@@ -1,3 +1,39 @@
+# framework (development version)
+
+Security and publishing fixes:
+
+* `publish(visibility = "private")` to a storage bucket checks that S3
+  reports the bucket private, then uploads without a `public-read` ACL. A
+  public bucket stops the publish before any upload.
+* A named storage bucket's settings win over `S3_*` and `AWS_*` variables,
+  which fill only the fields it leaves out.
+* `scaffold()` no longer commits. It ran `git add -A` in an enclosing
+  repository with no commits, which could commit `.env` and data.
+  `project_create()` still makes the first commit.
+* The pre-commit hook and `git_security_audit()` read git's output
+  NUL-separated, so quoted and non-ASCII file names are checked, and
+  correctly ignored ones are no longer flagged.
+* Settings the pre-commit hook can't read block the commit and say why. They
+  used to turn every check off.
+* `publish_structure()` and `fw_structure()` compare names in Unicode NFC,
+  stop when an ignored path matches no name on disk, and show a folder with
+  its own git repository (a nested repository or submodule) as a file count.
+* The gitignore coverage check reports private data when there is no
+  `.gitignore`. `git_security_audit(auto_fix = TRUE)` writes a flagged file's
+  own path, escaped, instead of `x.csv/` folder rules.
+* Project specs, layers, and their JSON Schemas refuse paths with a `.git`
+  segment in any case, such as `.git/config` or `.git/hooks/pre-commit`.
+  Project creation runs git with no fsmonitor command and no hooks.
+* `view()` escapes a plot's `str()` output.
+* Opening a new project's folder passes its path as one quoted argument.
+* Token files are created owner-only, not written and then restricted.
+* `publish(to = "github")` stops when git stages nothing, such as an ignored
+  `published/` folder, instead of reporting a URL.
+* Skill paths with a backslash and unsafe skill names are refused.
+  `.DS_Store`, `Thumbs.db`, `desktop.ini`, and `._*` files no longer mark a
+  skill edited.
+* `pull_data_registry()` refuses entries whose paths leave the project.
+
 # framework 2.1.9
 
 Transparent figures: published plots have no canvas, so they take the color of
