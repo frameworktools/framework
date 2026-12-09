@@ -617,7 +617,7 @@ scaffold <- function(config_file = NULL) {
 
   # Connect (creates file if doesn't exist)
   con <- tryCatch(
-    DBI::dbConnect(RSQLite::SQLite(), db_path),
+    .fw_db_connect(db_path),
     error = function(e) {
       warning("Could not connect to framework.db: ", e$message)
       return(NULL)
@@ -630,22 +630,24 @@ scaffold <- function(config_file = NULL) {
 
   on.exit(DBI::dbDisconnect(con), add = TRUE)
 
-  # Get existing tables
-  existing_tables <- DBI::dbListTables(con)
-
-  # Create any missing tables
-
+  # Missing tables are created in one transaction. Another process sees all
+  # or none of them.
   tables_created <- character(0)
-  for (table_name in names(required_tables)) {
-    if (!table_name %in% existing_tables) {
-      tryCatch({
-        DBI::dbExecute(con, required_tables[[table_name]])
-        tables_created <- c(tables_created, table_name)
-      }, error = function(e) {
-        warning(sprintf("Could not create table '%s': %s", table_name, e$message))
-      })
+  tryCatch(.fw_db_write(con, {
+    existing_tables <- DBI::dbListTables(con)
+    for (table_name in names(required_tables)) {
+      if (!table_name %in% existing_tables) {
+        tryCatch({
+          DBI::dbExecute(con, required_tables[[table_name]])
+          tables_created <- c(tables_created, table_name)
+        }, error = function(e) {
+          warning(sprintf("Could not create table '%s': %s", table_name, e$message))
+        })
+      }
     }
-  }
+  }), error = function(e) {
+    warning(sprintf("Could not create framework.db tables: %s", e$message))
+  })
 
   # Report what happened
 

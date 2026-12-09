@@ -627,43 +627,45 @@ data_add <- function(file_path, name = NULL, type = NULL, delimiter = "comma",
   delimiter_value <- if (is.null(delimiter)) NA else delimiter
   hash_value <- if (is.null(hash)) NA else hash
 
-  # Check if entry exists
-  entry_exists <- tryCatch(
-    DBI::dbGetQuery(
-      con,
-      "SELECT 1 FROM data WHERE name = ?",
-      list(name)
-    ),
-    error = function(e) {
-      stop(sprintf("Failed to check for existing data record: %s", e$message))
-    }
-  )
+  .fw_db_write(con, {
+    # Check if entry exists
+    entry_exists <- tryCatch(
+      DBI::dbGetQuery(
+        con,
+        "SELECT 1 FROM data WHERE name = ?",
+        list(name)
+      ),
+      error = function(e) {
+        stop(sprintf("Failed to check for existing data record: %s", e$message))
+      }
+    )
 
-  if (nrow(entry_exists) > 0) {
-    # Update existing entry
-    tryCatch(
-      DBI::dbExecute(
-        con,
-        "UPDATE data SET path = ?, type = ?, delimiter = ?, locked = ?, hash = ?, last_read_at = ?, updated_at = ? WHERE name = ?",
-        list(path_value, type_value, delimiter_value, locked_int, hash_value, now, now, name)
-      ),
-      error = function(e) {
-        stop(sprintf("Failed to update data record: %s", e$message))
-      }
-    )
-  } else {
-    # Insert new entry
-    tryCatch(
-      DBI::dbExecute(
-        con,
-        "INSERT INTO data (name, path, type, delimiter, locked, hash, last_read_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        list(name, path_value, type_value, delimiter_value, locked_int, hash_value, now, now, now)
-      ),
-      error = function(e) {
-        stop(sprintf("Failed to insert data record: %s", e$message))
-      }
-    )
-  }
+    if (nrow(entry_exists) > 0) {
+      # Update existing entry
+      tryCatch(
+        DBI::dbExecute(
+          con,
+          "UPDATE data SET path = ?, type = ?, delimiter = ?, locked = ?, hash = ?, last_read_at = ?, updated_at = ? WHERE name = ?",
+          list(path_value, type_value, delimiter_value, locked_int, hash_value, now, now, name)
+        ),
+        error = function(e) {
+          stop(sprintf("Failed to update data record: %s", e$message))
+        }
+      )
+    } else {
+      # Insert new entry
+      tryCatch(
+        DBI::dbExecute(
+          con,
+          "INSERT INTO data (name, path, type, delimiter, locked, hash, last_read_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          list(name, path_value, type_value, delimiter_value, locked_int, hash_value, now, now, now)
+        ),
+        error = function(e) {
+          stop(sprintf("Failed to insert data record: %s", e$message))
+        }
+      )
+    }
+  })
 
   invisible(NULL)
 }
@@ -889,32 +891,33 @@ data_add <- function(file_path, name = NULL, type = NULL, delimiter = "comma",
 #' @keywords internal
 .update_data_with_hash <- function(name, hash) {
   con <- .get_db_connection()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
   now <- lubridate::now()
 
-  # Check if entry exists
-  entry_exists <- DBI::dbGetQuery(
-    con,
-    "SELECT 1 FROM data WHERE name = ?",
-    list(name)
-  )
-
-  if (nrow(entry_exists) > 0) {
-    # Update existing entry
-    DBI::dbExecute(
+  .fw_db_write(con, {
+    entry_exists <- DBI::dbGetQuery(
       con,
-      "UPDATE data SET hash = ?, last_read_at = ?, updated_at = ? WHERE name = ?",
-      list(hash, now, now, name)
+      "SELECT 1 FROM data WHERE name = ?",
+      list(name)
     )
-  } else {
-    # Insert new entry
-    DBI::dbExecute(
-      con,
-      "INSERT INTO data (name, hash, last_read_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-      list(name, hash, now, now, now)
-    )
-  }
 
-  DBI::dbDisconnect(con)
+    if (nrow(entry_exists) > 0) {
+      # Update existing entry
+      DBI::dbExecute(
+        con,
+        "UPDATE data SET hash = ?, last_read_at = ?, updated_at = ? WHERE name = ?",
+        list(hash, now, now, name)
+      )
+    } else {
+      # Insert new entry
+      DBI::dbExecute(
+        con,
+        "INSERT INTO data (name, hash, last_read_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        list(name, hash, now, now, now)
+      )
+    }
+  })
+  invisible(NULL)
 }
 
 # Whether a folder (absolute, or relative to the project root) is a folder

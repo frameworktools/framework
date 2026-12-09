@@ -84,47 +84,51 @@
   }
 
   if (DBI::dbExistsTable(con, "cache")) {
-    # Databases created before file_path existed get the column added
-    if (!"file_path" %in% DBI::dbListFields(con, "cache")) {
-      tryCatch(
-        DBI::dbExecute(con, "ALTER TABLE cache ADD COLUMN file_path TEXT"),
-        error = function(e) stop(sprintf("Failed to add cache.file_path: %s", e$message))
-      )
-    }
-
-    # Check if entry exists
-    entry_exists <- tryCatch(
-      DBI::dbGetQuery(con, "SELECT 1 FROM cache WHERE name = ?", list(name)),
-      error = function(e) {
-        stop(sprintf("Failed to query database: %s", e$message))
+    .fw_db_write(con, {
+      # Databases created before file_path existed get the column added.
+      # The check and ALTER run inside the write transaction so two
+      # processes cannot both add the column.
+      if (!"file_path" %in% DBI::dbListFields(con, "cache")) {
+        tryCatch(
+          DBI::dbExecute(con, "ALTER TABLE cache ADD COLUMN file_path TEXT"),
+          error = function(e) stop(sprintf("Failed to add cache.file_path: %s", e$message))
+        )
       }
-    )
 
-    if (nrow(entry_exists) > 0) {
-      # Update existing entry
-      tryCatch(
-        DBI::dbExecute(
-          con,
-          "UPDATE cache SET file_path = ?, hash = ?, expire_at = ?, last_read_at = ?, updated_at = ? WHERE name = ?",
-          list(stored_path, as.character(hash), expire_at, now, now, name)
-        ),
+      # Check if entry exists
+      entry_exists <- tryCatch(
+        DBI::dbGetQuery(con, "SELECT 1 FROM cache WHERE name = ?", list(name)),
         error = function(e) {
-          stop(sprintf("Failed to update cache record: %s", e$message))
+          stop(sprintf("Failed to query database: %s", e$message))
         }
       )
-    } else {
-      # Insert new entry
-      tryCatch(
-        DBI::dbExecute(
-          con,
-          "INSERT INTO cache (name, file_path, hash, expire_at, last_read_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-          list(name, stored_path, as.character(hash), expire_at, now, now, now)
-        ),
-        error = function(e) {
-          stop(sprintf("Failed to insert cache record: %s", e$message))
-        }
-      )
-    }
+
+      if (nrow(entry_exists) > 0) {
+        # Update existing entry
+        tryCatch(
+          DBI::dbExecute(
+            con,
+            "UPDATE cache SET file_path = ?, hash = ?, expire_at = ?, last_read_at = ?, updated_at = ? WHERE name = ?",
+            list(stored_path, as.character(hash), expire_at, now, now, name)
+          ),
+          error = function(e) {
+            stop(sprintf("Failed to update cache record: %s", e$message))
+          }
+        )
+      } else {
+        # Insert new entry
+        tryCatch(
+          DBI::dbExecute(
+            con,
+            "INSERT INTO cache (name, file_path, hash, expire_at, last_read_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            list(name, stored_path, as.character(hash), expire_at, now, now, now)
+          ),
+          error = function(e) {
+            stop(sprintf("Failed to insert cache record: %s", e$message))
+          }
+        )
+      }
+    })
   }
 
   value

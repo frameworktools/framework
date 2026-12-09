@@ -291,7 +291,7 @@
   key <- paste0(.fw_depends_prefix, name)
   value <- .fw_depends_json(dependencies)
   now <- format(lubridate::now())
-  .fw_with_meta(function(con) {
+  .fw_with_meta(function(con) .fw_db_write(con, {
     exists <- DBI::dbGetQuery(con, "SELECT 1 FROM meta WHERE key = ?", list(key))
     if (nrow(exists) > 0) {
       DBI::dbExecute(con, "UPDATE meta SET value = ?, updated_at = ? WHERE key = ?", list(value, now, key))
@@ -302,7 +302,7 @@
         list(key, value, now, now)
       )
     }
-  }, create = TRUE)
+  }), create = TRUE)
   invisible(NULL)
 }
 

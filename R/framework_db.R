@@ -94,7 +94,62 @@
     "framework.db"
   }
 
-  DBI::dbConnect(RSQLite::SQLite(), db_path)
+  con <- .fw_db_connect(db_path)
+  # A project accessed before scaffold() runs (such as a targets pipeline or
+  # standalone script) has no tables yet. Create them before the first write.
+  if (!is.null(project_root)) {
+    has_tables <- tryCatch(DBI::dbExistsTable(con, "data"), error = function(e) {
+      DBI::dbDisconnect(con)
+      stop(e)
+    })
+    if (!has_tables) {
+      DBI::dbDisconnect(con)
+      suppressMessages(.ensure_framework_db(project_root))
+      con <- .fw_db_connect(db_path)
+    }
+  }
+  con
+}
+
+#' Connect to framework.db with a busy timeout
+#'
+#' Parallel workers (such as targets with crew, future, or callr) write to the
+#' same framework.db. Without a busy timeout, SQLite fails a write immediately
+#' when another process holds the lock. Setting `busy_timeout` to 30 seconds
+#' makes the connection wait for the lock to clear.
+#' @param db_path Path to framework.db.
+#' @keywords internal
+.fw_db_connect <- function(db_path) {
+  # RSQLite sets PRAGMA synchronous during dbConnect() before busy_timeout
+  # is configured. Defer synchronous = OFF until after setting busy_timeout.
+  con <- DBI::dbConnect(RSQLite::SQLite(), db_path, synchronous = NULL)
+  tryCatch({
+    DBI::dbExecute(con, "PRAGMA busy_timeout = 30000")
+    DBI::dbExecute(con, "PRAGMA synchronous = OFF")
+  }, error = function(e) {
+    DBI::dbDisconnect(con)
+    stop(e)
+  })
+  con
+}
+
+#' Run code as one write transaction on framework.db
+#'
+#' `BEGIN IMMEDIATE` takes the write lock before `code` runs and waits under
+#' the busy timeout. A row check and the following insert or update cannot
+#' interleave with another process. The transaction rolls back if `code` fails.
+#' @param con A framework.db connection.
+#' @param code Code to run inside the transaction.
+#' @return The value of `code`.
+#' @keywords internal
+.fw_db_write <- function(con, code) {
+  DBI::dbExecute(con, "BEGIN IMMEDIATE")
+  committed <- FALSE
+  on.exit(if (!committed) try(DBI::dbExecute(con, "ROLLBACK"), silent = TRUE), add = TRUE)
+  result <- force(code)
+  DBI::dbExecute(con, "COMMIT")
+  committed <- TRUE
+  result
 }
 
 #' Set a metadata value
@@ -107,24 +162,22 @@
   on.exit(DBI::dbDisconnect(con))
   now <- lubridate::now()
 
-  # Check if key exists
-  key_exists <- DBI::dbGetQuery(con, "SELECT 1 FROM meta WHERE key = ?", list(key))
-
-  if (nrow(key_exists) > 0) {
-    # Update existing value
-    DBI::dbExecute(
-      con,
-      "UPDATE meta SET value = ?, updated_at = ? WHERE key = ?",
-      list(value, now, key)
-    )
-  } else {
-    # Insert new value
-    DBI::dbExecute(
-      con,
-      "INSERT INTO meta (key, value, created_at, updated_at) VALUES (?, ?, ?, ?)",
-      list(key, value, now, now)
-    )
-  }
+  .fw_db_write(con, {
+    key_exists <- DBI::dbGetQuery(con, "SELECT 1 FROM meta WHERE key = ?", list(key))
+    if (nrow(key_exists) > 0) {
+      DBI::dbExecute(
+        con,
+        "UPDATE meta SET value = ?, updated_at = ? WHERE key = ?",
+        list(value, now, key)
+      )
+    } else {
+      DBI::dbExecute(
+        con,
+        "INSERT INTO meta (key, value, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        list(key, value, now, now)
+      )
+    }
+  })
 }
 
 #' Get a metadata value
