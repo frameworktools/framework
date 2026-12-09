@@ -619,13 +619,14 @@ git_security_audit <- function(config_file = NULL,
 
   recommendations <- character()
 
-  # Read .gitignore if it exists
-  if (!file.exists(".gitignore")) {
+  # Without a .gitignore nothing is ignored (outside git), so every private
+  # folder and data file is reported
+  gitignore_patterns <- character()
+  if (file.exists(".gitignore")) {
+    gitignore_patterns <- readLines(".gitignore", warn = FALSE)
+  } else {
     recommendations <- c(recommendations, "Create a .gitignore file to protect sensitive data")
-    return(list(issues = issues, recommendations = recommendations))
   }
-
-  gitignore_patterns <- readLines(".gitignore", warn = FALSE)
   # In a git work tree git decides (git check-ignore --no-index: by the
   # rules alone, every .gitignore and excludes file, tracked or not);
   # elsewhere the root .gitignore's patterns are matched here
@@ -712,10 +713,7 @@ git_security_audit <- function(config_file = NULL,
   }
 
   # Get all tracked files
-  tracked_files <- tryCatch(
-    system2("git", c("ls-files"), stdout = TRUE, stderr = FALSE),
-    error = function(e) character()
-  )
+  tracked_files <- .fw_tracked_files(".")
 
   if (length(tracked_files) == 0) {
     return(list(issues = issues, recommendations = recommendations))
@@ -793,10 +791,7 @@ git_security_audit <- function(config_file = NULL,
     return(list(issues = issues, recommendations = character()))
   }
 
-  tracked <- tryCatch(
-    system2("git", c("ls-files"), stdout = TRUE, stderr = FALSE),
-    error = function(e) character()
-  )
+  tracked <- .fw_tracked_files(".")
   base <- basename(tracked)
   secret <- grepl("^\\.env(\\..+)?$", base) & !grepl("\\.(example|template|sample)$", base)
   files <- tracked[secret]
@@ -842,18 +837,13 @@ git_security_audit <- function(config_file = NULL,
     NULL  # All history
   }
 
-  # git log, one commit line (hash and date separated by the unit separator,
-  # %x1f) followed by its changed files. No shell metacharacters in the
+  # git log -z: each commit's hash and date (separated by the unit
+  # separator, %x1f), then its changes as NUL-separated status and path
+  # fields, so paths come through unquoted. No shell metacharacters in the
   # arguments, so it runs the same through cmd on Windows.
-  args <- c("log", "--all", "--pretty=format:%H%x1f%ad", "--date=iso", "--name-status",
+  args <- c("log", "--all", "-z", "--pretty=format:%H%x1f%ad", "--date=iso", "--name-status",
             if (!is.null(depth_arg)) paste0("-", depth_arg))
-  log_output <- tryCatch(
-    {
-      output <- suppressWarnings(system2("git", args, stdout = TRUE, stderr = FALSE))
-      if (is.null(attr(output, "status"))) output else character()
-    },
-    error = function(e) character()
-  )
+  log_output <- .fw_git_z(".", args) %||% character()
 
   if (length(log_output) == 0) {
     return(list(issues = issues, recommendations = recommendations))
@@ -926,19 +916,29 @@ git_security_audit <- function(config_file = NULL,
 .parse_history_changes <- function(log_output) {
   hash <- date <- NULL
   rows <- list()
-  for (line in log_output) {
-    if (grepl("^[a-f0-9]{40}\x1f", line)) {
-      parts <- strsplit(line, "\x1f", fixed = TRUE)[[1]]
+  i <- 1L
+  n <- length(log_output)
+  while (i <= n) {
+    field <- log_output[i]
+    i <- i + 1L
+    # A commit header, with its first status after a newline when it changed files
+    if (grepl("^[a-f0-9]{40}\x1f", field, useBytes = TRUE)) {
+      lines <- strsplit(field, "\n", fixed = FALSE)[[1]]
+      parts <- strsplit(lines[1], "\x1f", fixed = TRUE)[[1]]
       hash <- parts[1]
       date <- parts[2]
-    } else if (!is.null(hash) && grepl("^[AMDTRC][0-9]*\t", line)) {
-      parts <- strsplit(line, "\t", fixed = TRUE)[[1]]
-      status <- substr(parts[1], 1, 1)
-      file <- parts[length(parts)]
-      action <- switch(status, A = "added", M = "modified", D = "deleted", T = "modified",
-                       R = "renamed", C = "copied")
-      rows[[length(rows) + 1]] <- c(hash, date, action, file)
+      field <- if (length(lines) > 1L) lines[2] else ""
     }
+    if (is.null(hash) || !grepl("^[AMDTRC][0-9]*$", field)) next
+    status <- substr(field, 1, 1)
+    # Renames and copies name the old path, then the new one
+    take <- if (status %in% c("R", "C")) 2L else 1L
+    if (i + take - 1L > n) break
+    file <- log_output[i + take - 1L]
+    i <- i + take
+    action <- switch(status, A = "added", M = "modified", D = "deleted", T = "modified",
+                     R = "renamed", C = "copied")
+    rows[[length(rows) + 1]] <- c(hash, date, action, file)
   }
   if (length(rows) == 0) {
     return(data.frame(hash = character(), date = character(), action = character(),
@@ -1148,13 +1148,8 @@ git_security_audit <- function(config_file = NULL,
 # Files git tracks, staged ones included, as paths from root
 #' @keywords internal
 .fw_tracked_files <- function(root = ".") {
-  out <- tryCatch(
-    suppressWarnings(system2("git", c("-C", shQuote(root), "-c", "core.quotepath=off", "ls-files"),
-                             stdout = TRUE, stderr = FALSE)),
-    error = function(e) character()
-  )
-  if (!is.null(attr(out, "status"))) return(character())
-  sub("\r$", "", as.character(out))
+  out <- .fw_git_z(root, c("ls-files", "-z")) %||% character()
+  out[nzchar(out)]
 }
 
 #' Folder publishing destinations git should ignore
@@ -1392,6 +1387,16 @@ git_security_audit <- function(config_file = NULL,
 }
 
 
+# A literal path as a .gitignore pattern: glob characters, a leading "#"
+# or "!", and trailing spaces escaped
+#' @keywords internal
+.fw_gitignore_escape <- function(path) {
+  path <- gsub("([\\\\*?\\[])", "\\\\\\1", path)
+  path <- sub("^([#!])", "\\\\\\1", path)
+  trimmed <- sub(" +$", "", path)
+  paste0(trimmed, strrep("\\ ", nchar(path) - nchar(trimmed)))
+}
+
 #' Apply auto-fix for common issues
 #' @keywords internal
 .apply_auto_fix <- function(findings, verbose) {
@@ -1449,9 +1454,16 @@ git_security_audit <- function(config_file = NULL,
     new_lines <- c(new_lines, "", header_line)
   }
 
-  for (dir_path in dirs_to_add) {
-    dir_entry <- paste0(dir_path, "/")
-    glob_entry <- paste0(dir_path, "/**")
+  # A flagged file gets a rule for itself; "x.csv/" would match only a folder
+  is_file <- file.exists(dirs_to_add) & !dir.exists(dirs_to_add)
+  for (file_path in dirs_to_add[is_file]) {
+    entry <- paste0("/", .fw_gitignore_escape(file_path))
+    if (!entry %in% existing && !entry %in% new_lines) new_lines <- c(new_lines, entry)
+  }
+
+  for (dir_path in dirs_to_add[!is_file]) {
+    dir_entry <- paste0(.fw_gitignore_escape(dir_path), "/")
+    glob_entry <- paste0(.fw_gitignore_escape(dir_path), "/**")
 
     if (!dir_entry %in% existing && !dir_entry %in% new_lines) {
       new_lines <- c(new_lines, dir_entry)

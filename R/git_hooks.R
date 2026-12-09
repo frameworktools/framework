@@ -692,22 +692,50 @@ git_hooks_list <- function(config_file = NULL) {
   list(output = output, status = if (is.null(status)) 0L else as.integer(status))
 }
 
-# The paths that git ignores, from `git check-ignore --stdin`. The input is
-# written with bare LF line ends (R writes CRLF on Windows, and git would
-# then look for "path\r") and any CR is dropped from the output.
+# Run git in `root` with NUL-separated input and output (-z), so names with
+# quotes, tabs, newlines, or non-ASCII characters pass through unquoted.
+# Returns the NUL-separated fields as UTF-8 strings, or NULL when git fails.
+# Exit status 1 counts as success (check-ignore: nothing ignored).
+#' @keywords internal
+.fw_git_z <- function(root, args, input = NULL) {
+  git <- Sys.which("git")
+  if (!nzchar(git)) return(NULL)
+  out <- tempfile("fw_git_")
+  on.exit(unlink(out), add = TRUE)
+  stdin <- ""
+  if (!is.null(input)) {
+    stdin <- tempfile("fw_git_in_")
+    on.exit(unlink(stdin), add = TRUE)
+    con <- file(stdin, "wb")
+    for (value in input) writeBin(c(charToRaw(enc2utf8(value)), as.raw(0L)), con)
+    close(con)
+  }
+  status <- suppressWarnings(tryCatch(
+    system2(git, c("-C", shQuote(root), args), stdout = out, stderr = FALSE, stdin = stdin),
+    error = function(e) 128L
+  ))
+  if (!status %in% c(0L, 1L) || !file.exists(out)) return(NULL)
+  bytes <- readBin(out, "raw", n = max(file.size(out), 0))
+  if (!length(bytes)) return(character())
+  # A trailing field without a NUL still counts
+  if (bytes[length(bytes)] != as.raw(0L)) bytes <- c(bytes, as.raw(0L))
+  ends <- which(bytes == as.raw(0L))
+  starts <- c(1L, utils::head(ends, -1L) + 1L)
+  values <- vapply(seq_along(ends), function(i) {
+    if (ends[i] == starts[i]) "" else rawToChar(bytes[starts[i]:(ends[i] - 1L)])
+  }, character(1))
+  Encoding(values) <- "UTF-8"
+  values
+}
+
+# The paths that git ignores, from `git check-ignore -z --stdin`. NUL
+# separators keep unusual names exact in both directions.
 #' @keywords internal
 .fw_git_check_ignore <- function(paths, root = ".", no_index = FALSE) {
   if (length(paths) == 0) return(character())
-  input <- tempfile("fw_check_ignore_")
-  on.exit(unlink(input), add = TRUE)
-  con <- file(input, open = "wb")
-  writeBin(charToRaw(enc2utf8(paste0(paths, "\n", collapse = ""))), con)
-  close(con)
-  out <- suppressWarnings(system2(
-    "git", c("-C", shQuote(root), "check-ignore", if (no_index) "--no-index", "--stdin"),
-    stdin = input, stdout = TRUE, stderr = FALSE
-  ))
-  sub("\r$", "", as.character(out))
+  out <- .fw_git_z(root, c("check-ignore", if (no_index) "--no-index", "-z", "--stdin"), input = paths)
+  out <- out[nzchar(out)]
+  if (is.null(out)) character() else out
 }
 
 #' Check if git is available on the system
@@ -759,14 +787,20 @@ git_hooks_list <- function(config_file = NULL) {
   )
 }
 
-# Named logical: which checks the settings turn on
+# Named logical: which checks the settings turn on. Settings that can't be
+# read are an error naming the file, never "all checks off".
 #' @keywords internal
 .hooks_enabled <- function(config_file) {
+  if (is.null(config_file) || !file.exists(config_file)) {
+    return(vapply(names(.hook_table()), function(hook) FALSE, logical(1)))
+  }
   vapply(names(.hook_table()), function(hook) {
     isTRUE(tryCatch(
       .get_hook_setting(paste0("git.hooks.", hook), alias = .hook_table()[[hook]]$alias,
                         config_file = config_file, default = FALSE),
-      error = function(e) FALSE
+      error = function(e) {
+        stop("Could not read ", config_file, ": ", conditionMessage(e), call. = FALSE)
+      }
     ))
   }, logical(1))
 }
@@ -852,23 +886,22 @@ git_hooks_list <- function(config_file = NULL) {
     return(0L)
   }
 
-  setting <- function(key, alias = NULL) {
-    isTRUE(tryCatch(
-      .get_hook_setting(key, alias = alias, config_file = config_file, default = FALSE),
-      error = function(e) FALSE
-    ))
-  }
+  # Settings that can't be read block the commit: they may turn checks on
+  enabled <- tryCatch(.hooks_enabled(config_file), error = function(e) {
+    message("\u2717 Commit blocked. ", conditionMessage(e))
+    NULL
+  })
+  if (is.null(enabled)) return(1L)
 
-  if (setting("git.hooks.check_sensitive_dirs", "git.hooks.warn_unignored_sensitive") &&
-      !.hook_check_sensitive_dirs()) {
+  if (enabled[["check_sensitive_dirs"]] && !.hook_check_sensitive_dirs()) {
     return(1L)
   }
 
-  if (setting("git.hooks.check_notebook_outputs") && !.hook_check_notebook_outputs()) {
+  if (enabled[["check_notebook_outputs"]] && !.hook_check_notebook_outputs()) {
     return(1L)
   }
 
-  if (setting("git.hooks.data_security")) {
+  if (enabled[["data_security"]]) {
     result <- tryCatch(
       git_security_audit(config_file = config_file, verbose = FALSE),
       error = function(e) {
@@ -969,11 +1002,8 @@ git_hooks_list <- function(config_file = NULL) {
 # a code cell. Outputs can hold printed data.
 #' @keywords internal
 .hook_notebooks_with_outputs <- function(root = ".") {
-  staged <- suppressWarnings(system2(
-    "git", c("-C", shQuote(root), "-c", "core.quotepath=off",
-             "diff", "--cached", "--name-only", "--diff-filter=ACMR"),
-    stdout = TRUE, stderr = FALSE
-  ))
+  staged <- .fw_git_z(root, c("diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR")) %||% character()
+  staged <- staged[nzchar(staged)]
   notebooks <- staged[grepl("\\.ipynb$", staged, ignore.case = TRUE)]
   notebooks[vapply(notebooks, function(path) {
     text <- suppressWarnings(system2(

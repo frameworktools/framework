@@ -85,7 +85,7 @@
 # The rules in a .gitignore file, in order
 #' @keywords internal
 .fw_structure_ignore_file <- function(file) {
-  lines <- readLines(file, warn = FALSE, encoding = "UTF-8")
+  lines <- .fw_structure_nfc(readLines(file, warn = FALSE, encoding = "UTF-8"))
   rules <- lapply(seq_along(lines), function(i) .fw_structure_ignore_rule(lines[[i]], i))
   Filter(Negate(is.null), rules)
 }
@@ -103,38 +103,19 @@
   found
 }
 
+# Names in Unicode NFC. macOS can hand back a decomposed (NFD) name that git
+# reports composed, so both sides are compared in NFC. Without stringi names
+# pass through, and .fw_structure_check_listed() catches any mismatch.
+#' @keywords internal
+.fw_structure_nfc <- function(x) {
+  x <- enc2utf8(as.character(x))
+  if (length(x) && requireNamespace("stringi", quietly = TRUE)) stringi::stri_trans_nfc(x) else x
+}
+
 # Run git in `dir`, returning its NUL-separated output as strings, or NULL
 # when git fails. `input` is written to its stdin, NUL-separated.
 #' @keywords internal
-.fw_structure_git <- function(dir, args, input = NULL) {
-  git <- Sys.which("git")
-  if (!nzchar(git)) return(NULL)
-  out <- tempfile("fw_git_")
-  on.exit(unlink(out), add = TRUE)
-  stdin <- ""
-  if (!is.null(input)) {
-    stdin <- tempfile("fw_git_in_")
-    on.exit(unlink(stdin), add = TRUE)
-    con <- file(stdin, "wb")
-    for (value in input) writeBin(c(charToRaw(enc2utf8(value)), as.raw(0L)), con)
-    close(con)
-  }
-  status <- suppressWarnings(tryCatch(
-    system2(git, c("-C", shQuote(dir), args), stdout = out, stderr = FALSE, stdin = stdin),
-    error = function(e) 1L
-  ))
-  # check-ignore exits 1 when nothing is ignored
-  if (!status %in% c(0L, 1L) || !file.exists(out)) return(NULL)
-  bytes <- readBin(out, "raw", n = max(file.size(out), 0))
-  if (!length(bytes)) return(character())
-  ends <- which(bytes == as.raw(0L))
-  starts <- c(1L, utils::head(ends, -1L) + 1L)
-  values <- vapply(seq_along(ends), function(i) {
-    if (ends[i] == starts[i]) "" else rawToChar(bytes[starts[i]:(ends[i] - 1L)])
-  }, character(1))
-  Encoding(values) <- "UTF-8"
-  values
-}
+.fw_structure_git <- function(dir, args, input = NULL) .fw_git_z(dir, args, input)
 
 # A git rule source as published: a .gitignore relative to `dir`, the
 # project root, or "global" or "info/exclude", never an absolute path.
@@ -172,19 +153,20 @@
         found <- .fw_structure_git(dir, c("check-ignore", "-v", "-z", "--stdin"), input = listed) %||% character()
         for (i in seq_len(length(found) %/% 4L)) {
           at <- (i - 1L) * 4L
-          path <- sub("/+$", "", found[at + 4L])
+          path <- .fw_structure_nfc(sub("/+$", "", found[at + 4L]))
           rules[[path]] <- list(rule = found[at + 3L],
                                 source = .fw_structure_rule_source(found[at + 1L], prefix),
                                 line = suppressWarnings(as.integer(found[at + 2L])))
         }
       }
-      dirs <- sub("/+$", "", listed[endsWith(listed, "/")])
+      dirs <- .fw_structure_nfc(sub("/+$", "", listed[endsWith(listed, "/")]))
       root_ignored <- "." %in% dirs || "" %in% dirs
       lookup <- function(path, is_dir) {
         if (is_dir && !path %in% dirs) return(NULL)
         rules[[path]]
       }
-      return(list(method = "git", lookup = lookup, root_ignored = root_ignored))
+      listed <- setdiff(.fw_structure_nfc(sub("/+$", "", listed)), c("", "."))
+      return(list(method = "git", lookup = lookup, root_ignored = root_ignored, listed = listed))
     }
   }
   file <- file.path(project_root, ".gitignore")
@@ -266,16 +248,24 @@
 .fw_structure_join <- function(dir, name) if (nzchar(dir)) paste0(dir, "/", name) else name
 
 # Every entry under `dir`, top down: list(path, parent, name, type ("dir"
-# or "file"), level, ignored, private, depth, hidden). Folders that are
-# ignored, private, or at `depth` are stubs: not entered, with a file count
-# in `hidden`. Excluded paths and .git are left out. `tops` limits the
-# first level to those paths (relative to `dir`), for several folders.
+# or "file"), level, ignored, private, depth, repository, hidden). Folders
+# that are ignored, private, at `depth`, or hold their own git repository (a
+# nested repository or submodule, whose ignore rules the outer git doesn't
+# apply) are stubs: not entered, with a file count in `hidden`. Excluded
+# paths and .git are left out. `tops` limits the first level to those paths
+# (relative to `dir`), for several folders. Paths are in NFC; the walk reads
+# the names as the disk spells them. Every path git ignores must be matched,
+# or the walk stops (see .fw_structure_check_listed()).
 #' @keywords internal
 .fw_structure_walk <- function(dir, ignores, excluded, private_dirs, depth = Inf, tops = NULL) {
   entries <- list()
+  visited <- character()
+  entered <- character()
   add <- function(entry) entries[[length(entries) + 1L]] <<- entry
-  visit <- function(rel, name, parent, level) {
-    full <- file.path(dir, rel)
+  # `disk` is the path as listed; `rel` its NFC spelling
+  visit <- function(disk, rel, name, parent, level) {
+    visited <<- c(visited, rel)
+    full <- file.path(dir, disk)
     is_link <- nzchar(Sys.readlink(full))
     is_dir <- !is_link && dir.exists(full)
     if (excluded(rel, is_dir)) return(invisible())
@@ -286,35 +276,67 @@
     }
     # Every part of the path counts, for a top folder named by its path
     private <- .fw_structure_private(strsplit(rel, "/", fixed = TRUE)[[1]], full, private_dirs)
+    repository <- file.exists(file.path(full, ".git"))
     at_depth <- level >= depth
-    if (private || !is.null(ignored) || at_depth) {
+    if (private || !is.null(ignored) || repository || at_depth) {
       add(list(path = rel, parent = parent, name = name, type = "dir", level = level, ignored = ignored,
-               private = private, depth = at_depth && !private && is.null(ignored),
+               private = private, repository = repository && !private && is.null(ignored),
+               depth = at_depth && !private && !repository && is.null(ignored),
                hidden = .fw_structure_count(full)))
       return(invisible())
     }
     add(list(path = rel, parent = parent, name = name, type = "dir", level = level))
-    children(rel, level + 1L)
+    children(disk, rel, level + 1L)
   }
-  children <- function(rel, level) {
-    names <- list.files(file.path(dir, rel), all.files = TRUE, no.. = TRUE)
-    names <- sort(names[names != ".git"])
-    for (name in names) visit(.fw_structure_join(rel, name), name, rel, level)
+  children <- function(disk, rel, level) {
+    entered <<- c(entered, rel)
+    names <- list.files(file.path(dir, disk), all.files = TRUE, no.. = TRUE)
+    names <- names[names != ".git"]
+    keys <- .fw_structure_nfc(names)
+    order <- order(keys)
+    for (i in order) {
+      visit(.fw_structure_join(disk, names[i]), .fw_structure_join(rel, keys[i]), keys[i], rel, level)
+    }
   }
   if (is.null(tops)) {
-    children("", 1L)
+    children("", "", 1L)
   } else {
     for (top in tops) {
       # A folder inside an ignored folder isn't listed at all
-      parts <- strsplit(top, "/", fixed = TRUE)[[1]]
+      parts <- strsplit(.fw_structure_nfc(top), "/", fixed = TRUE)[[1]]
       above <- vapply(seq_len(length(parts) - 1L), function(i) paste(parts[seq_len(i)], collapse = "/"), character(1))
       if (any(vapply(above, function(folder) !is.null(ignores$lookup(folder, TRUE)), logical(1)))) {
         stop(top, " is ignored by git; its structure isn't shown.", call. = FALSE)
       }
-      visit(top, top, "", 1L)
+      visit(top, .fw_structure_nfc(top), .fw_structure_nfc(top), "", 1L)
     }
   }
+  .fw_structure_check_listed(ignores, list(visited = visited, entered = entered))
   entries
+}
+
+# Fail closed: each path git ignores must be one the walk saw, or sit below a
+# folder the walk didn't enter. A path in an entered folder that the walk
+# never saw (a name spelled differently on disk) stops the build, since its
+# folder may have been listed as not ignored.
+#' @keywords internal
+.fw_structure_check_listed <- function(ignores, seen) {
+  for (path in ignores$listed %||% character()) {
+    parts <- strsplit(path, "/", fixed = TRUE)[[1]]
+    for (i in seq_along(parts)) {
+      here <- paste(parts[seq_len(i)], collapse = "/")
+      parent <- if (i == 1L) "" else paste(parts[seq_len(i - 1L)], collapse = "/")
+      if (!here %in% seen$visited) {
+        if (parent %in% seen$entered) {
+          stop("git ignores ", path, ", but no file on disk matches that name; ",
+               "the structure isn't shown.", call. = FALSE)
+        }
+        break
+      }
+      if (!here %in% seen$entered) break
+    }
+  }
+  invisible(TRUE)
 }
 
 # --- Nodes ----------------------------------------------------------------
@@ -562,6 +584,7 @@
   notes <- structure$notes %||% list()
   stub <- function(entry) {
     join(if (isTRUE(entry$private)) "private",
+         if (isTRUE(entry$repository)) "git repository",
          if (!is.null(entry$ignored)) paste("ignored by", .fw_structure_rule_text(entry$ignored)),
          .fw_structure_files(entry$hidden))
   }
@@ -629,8 +652,11 @@ print.framework_structure <- function(x, ...) {
 #'
 #' A private folder (named `private` or ending in `_private`, or a settings
 #' folder marked private, as [publish()] checks) shows its file count, not
-#' its contents. So does a folder below `depth`. Symbolic links show as
-#' files and are never followed. File counts stop at 10,000.
+#' its contents. So does a folder below `depth`, and a folder with its own
+#' git repository (a nested repository or submodule), whose ignore rules
+#' the project's git doesn't apply. Symbolic links show as files and are
+#' never followed. File counts stop at 10,000. A path git ignores that no
+#' name on disk matches is an error.
 #'
 #' @param path Folders to show, relative to the project root: one folder, or
 #'   several shown as one tree. Default: the project root.
