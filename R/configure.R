@@ -942,6 +942,8 @@ configure_global <- function(settings = NULL, validate = TRUE) {
   if (is.null(settings)) {
     return(invisible(current))
   }
+  # A file that can't be parsed was read as defaults; don't write those over it
+  .fw_check_global_readable()
 
   # Validate settings is a list
   checkmate::assert_list(settings, null.ok = FALSE)

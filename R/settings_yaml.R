@@ -16,7 +16,7 @@
   list(
     seq = function(x) {
       scalars <- length(x) > 0 && all(vapply(x, function(e) {
-        is.atomic(e) && length(e) == 1 && is.null(attr(e, "tag"))
+        is.atomic(e) && length(e) == 1 && is.null(attr(e, "tag")) && !inherits(e, "verbatim")
       }, logical(1)))
       if (scalars && length(unique(vapply(x, function(e) class(e)[1], character(1)))) == 1) {
         x <- unlist(x, use.names = FALSE)
@@ -36,6 +36,16 @@
 .fw_read_yaml <- function(file) {
   text <- paste(readLines(file, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
   yaml::yaml.load(text, handlers = .fw_yaml_read_handlers())
+}
+
+# Read handlers that keep numbers as written (5000000000, 1.10, 0x1F, 017),
+# for a whole-file rewrite: R would read them as NA, 1.1, 31, and 15
+#' @keywords internal
+.fw_yaml_verbatim_handlers <- function() {
+  keep <- function(x) structure(x, class = "verbatim")
+  c(.fw_yaml_read_handlers(),
+    list(int = keep, "int#hex" = keep, "int#oct" = keep, "int#base60" = keep,
+         float = keep, "float#fix" = keep, "float#exp" = keep, "float#base60" = keep))
 }
 
 # Turn marked one-item (or empty) vectors into lists, which yaml writes as
@@ -166,7 +176,7 @@
       "Rewriting the whole file would expand them and drop its comments. Edit the file by hand."
     ), paste(keys, collapse = ".")), call. = FALSE)
   }
-  full <- if (!is.null(text)) yaml::yaml.load(text, handlers = .fw_yaml_read_handlers()) else NULL
+  full <- if (!is.null(text)) yaml::yaml.load(text, handlers = .fw_yaml_verbatim_handlers()) else NULL
   .fw_as_yaml(.fw_yaml_assign(full, keys, value))
 }
 

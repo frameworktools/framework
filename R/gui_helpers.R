@@ -152,22 +152,11 @@ init_global_config <- function(force = FALSE) {
     message("Created Framework settings directory: ", config_dir)
   }
 
-  # Attempt migration from legacy location (interactive only)
-  # Migrate if: no settings file exists, OR settings file looks like stale test data
+  # Migrate from the legacy location (interactive only), and only when R's
+  # settings file is absent: a blank author name is a real setting, not a
+  # reason to replace the file
   needs_migration <- !file.exists(settings_path)
-  if (!needs_migration && !force && file.exists(settings_path)) {
-    tryCatch({
-      existing <- yaml::read_yaml(settings_path)
-      # Detect stale test data: author name is placeholder or projects_root points to nonexistent path
-      author_name <- existing$author$name %||% ""
-      if (author_name %in% c("", "First User", "Test User", "Test Author")) {
-        needs_migration <- TRUE
-      }
-    }, error = function(e) {
-      needs_migration <<- TRUE
-    })
-  }
-  if (needs_migration && !force && interactive()) {
+  if (needs_migration && !force && .fw_interactive()) {
     .migrate_config_from_previous(config_dir)
   }
 
@@ -191,6 +180,26 @@ init_global_config <- function(force = FALSE) {
   invisible(NULL)
 }
 
+# Stop when a global settings file exists but can't be parsed. Code that
+# reads, changes, and writes the settings calls this first, so a typo in
+# projects.yml is not replaced with defaults.
+#' @keywords internal
+.fw_check_global_readable <- function() {
+  config_dir <- fw_config_dir()
+  for (file in file.path(config_dir, c("settings.yml", "projects.yml"))) {
+    if (!file.exists(file)) next
+    problem <- tryCatch({
+      yaml::read_yaml(file)
+      NULL
+    }, error = function(e) conditionMessage(e))
+    if (!is.null(problem)) {
+      stop(sprintf("Can't read %s, so it was left unchanged. Fix it and try again.\n%s", file, problem),
+           call. = FALSE)
+    }
+  }
+  invisible(TRUE)
+}
+
 #' Migrate config from previous R versions or legacy location
 #'
 #' Checks for configs in legacy ~/.config/framework location
@@ -204,7 +213,7 @@ init_global_config <- function(force = FALSE) {
   legacy_dir <- path.expand("~/.config/framework")
   if (dir.exists(legacy_dir) && file.exists(file.path(legacy_dir, "settings.yml"))) {
     message("Migrating settings from legacy location: ", legacy_dir)
-    .copy_config_files(legacy_dir, target_dir, overwrite = TRUE)
+    .copy_config_files(legacy_dir, target_dir, overwrite = FALSE)
     return(TRUE)
   }
 
@@ -572,6 +581,7 @@ add_project_to_config <- function(project_dir, project_name = NULL, project_type
     warning("Project folder does not exist: ", project_dir, call. = FALSE)
   }
 
+  .fw_check_global_readable()
   config <- read_frameworkrc()
 
   # Normalize the same way for folders that exist and folders that do not
@@ -669,6 +679,7 @@ project_list <- function() {
 #' @return Invisibly returns NULL
 #' @export
 remove_project_from_config <- function(project_id) {
+  .fw_check_global_readable()
   config <- read_frameworkrc()
 
   # Find project with matching ID

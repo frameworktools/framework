@@ -165,13 +165,13 @@ bootstrap <- function(path = ".", interactive = base::interactive(), packages = 
       }
       answer <- trimws(answer)
       if (nzchar(answer)) {
-        value <- if (grepl("[[:space:]#\"']", answer)) {
-          as.character(jsonlite::toJSON(answer, auto_unbox = TRUE))
-        } else {
-          answer
+        line <- .fw_dotenv_line(key, answer)
+        if (is.null(line)) {
+          message("Skipped ", key, ": a .env value can't hold both ' and \" here. Set it in .env by hand.")
+          next
         }
         row <- empty_rows[i]
-        lines[row] <- paste0(sub(pattern, "\\1", lines[row]), key, "=", value)
+        lines[row] <- paste0(sub(pattern, "\\1", lines[row]), line)
         filled <- c(filled, key)
       }
     }
@@ -185,6 +185,32 @@ bootstrap <- function(path = ".", interactive = base::interactive(), packages = 
     todo <- c(todo, paste("Fill in .env:", paste(empty, collapse = ", ")))
   }
   list(done = done, todo = todo)
+}
+
+# A KEY=value line that .fw_read_dotenv() reads back as `value`. The reader
+# strips matching outer quotes and unescapes nothing, so a value with " is
+# quoted with ', and one with ' with ". NULL when no form reads back.
+#' @keywords internal
+.fw_dotenv_line <- function(key, value) {
+  double <- paste0("\"", value, "\"")
+  single <- paste0("'", value, "'")
+  # Single quotes are literal in every .env reader, so a value with " uses them
+  candidates <- if (grepl("\"", value, fixed = TRUE)) {
+    c(single, value, double)
+  } else if (grepl("[[:space:]#']", value)) {
+    c(double, single, value)
+  } else {
+    c(value, double, single)
+  }
+  file <- tempfile(fileext = ".env")
+  on.exit(unlink(file), add = TRUE)
+  for (candidate in candidates) {
+    line <- paste0(key, "=", candidate)
+    writeLines(line, file, useBytes = TRUE)
+    read <- tryCatch(.fw_read_dotenv(file)[[key]], error = function(e) NULL)
+    if (identical(read, value)) return(line)
+  }
+  NULL
 }
 
 # Variable names the project's settings files use: env("NAME"),
