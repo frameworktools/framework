@@ -1,3 +1,45 @@
+# framework 2.1.11
+
+* Publishing now handles survival curves and tests, model comparisons,
+  estimated marginal means, specialized regression and machine learning
+  summaries, forecasts, indexed series, grid graphics, and formatted tables.
+  Fitted models are summarized locally. Survival curves retain fitted
+  times and strata. Direct table exports preserve row labels and use
+  round-trip precision for finite doubles. Passing a Surv response, draws
+  data frame, or chain matrix directly shares its values.
+* Mixed-model exports use the named t or z statistic, including when
+  lmerTest adds a degrees-of-freedom column. Coefficient test matrices
+  keep their column names in both JSON and CSV. Publishing stops before
+  rendering an animation as an empty image or mistaking formatted tables
+  for paths. Robust fits use their own coefficient tables. Chi-squared
+  results from unnamed matrices have valid column names.
+* Haven imports clear metadata with the API available in the installed
+  version. New projects handle an unset Git identity without a warning.
+* `cloud_sync()` backs up an existing mirror even when its sync state
+  is missing. A failed backup stops the pull before overwriting edits.
+* `capture_output()` restores the caller's message destination, including
+  after an error or interrupt.
+* Direct data saves keep separate locks for CSV and RDS files with the
+  same base name. Reading a CSV by path respects its saved delimiter.
+  `data_verify()` accepts shorthand and mixed catalog entries.
+* Output saves reject parent paths, linked subfolders, and directory
+  collisions. Reports cannot replace or move locked data.
+* Cache refresh respects data locks and keeps the previous value if
+  computation fails. Cache cleanup removes only unchanged registered files.
+  Cache files are staged before replacement, and the database updates each
+  entry and its dependencies together. Expired entries keep their
+  dependencies until recomputed or cleared. Cache names cannot contain
+  a `..` path component, and a cache cannot replace the project database.
+* Site-root publishing respects `overwrite = FALSE`, omits notebook
+  sources from rendered folders, and checks for destination conflicts
+  and symbolic links before replacing a site.
+* `db_transaction()` rolls back on interrupts and early returns. Connection
+  pools no longer reuse a name across different projects or settings.
+* Project discovery recognizes `settings.yaml` and works more than ten
+  folders below the root. Unloading the package removes its plot hooks.
+* `git_security_audit()` now flags data files with password or passwd in
+  their names in Git history.
+
 # framework 2.1.10
 
 `targets` pipelines share `framework.db`, plus security, publishing, data,

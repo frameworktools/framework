@@ -172,11 +172,61 @@ NULL
   .fw_project_path(cache_dir)
 }
 
+# Resolve the parent separately for aliases such as outputs/.., even
+# before the first write creates framework.db.
+.fw_project_db_file <- function(path) {
+  root <- .find_project_root(getwd()) %||% getwd()
+  db_files <- paste0("framework.db", c("", "-wal", "-shm", "-journal"))
+  (tolower(basename(path)) %in% db_files && .fw_same_file(dirname(path), root)) ||
+    .fw_same_file(path, file.path(root, "framework.db"))
+}
+
+# Check every requested format before writing the first. A configured output
+# directory may be a link, but a name must not redirect the write below it.
+.fw_output_paths <- function(dir, name, ext, overwrite, caller) {
+  normalized <- chartr("\\", "/", name)
+  if (endsWith(normalized, "/")) stop("An output name must end in a file name.", call. = FALSE)
+  parts <- strsplit(normalized, "/", fixed = TRUE)[[1]]
+  if (".." %in% parts) {
+    stop("An output name cannot contain a '..' path component.", call. = FALSE)
+  }
+  paths <- file.path(dir, paste0(name, ext))
+  parents <- Reduce(file.path, utils::head(parts, -1L), init = dir, accumulate = TRUE)
+  links <- Sys.readlink(c(unlist(parents[-1L]), paths))
+  if (any(!is.na(links) & nzchar(links))) {
+    stop("An output name cannot point through a symbolic link.", call. = FALSE)
+  }
+  for (path in paths) {
+    if (dir.exists(path)) stop("Output path is a directory: ", path, call. = FALSE)
+    if (file.exists(path) && !overwrite) {
+      cli::cli_abort("File already exists: {.path {path}}. Use overwrite = TRUE to replace.")
+    }
+    if (.fw_project_db_file(path)) stop("An output cannot replace the project database.", call. = FALSE)
+    if (!file.exists(path)) next
+    if (isTRUE(fs::file_info(path)$hard_links > 1)) {
+      stop("Cannot overwrite an output with multiple hard links.", call. = FALSE)
+    }
+    held <- .fw_locked_data_at(path)
+    if (!is.null(held)) {
+      stop(.fw_locked_message(caller, held, "Save under another name."), call. = FALSE)
+    }
+  }
+  dir.create(dirname(paths[1L]), recursive = TRUE, showWarnings = FALSE)
+  paths
+}
+
 # The file behind a cache entry: `file` when given (relative to the project
 # root), otherwise <cache dir>/<name>.rds
 #' @keywords internal
 .cache_file_path <- function(name, file = NULL) {
-  if (is.null(file)) file.path(.get_cache_dir(), paste0(name, ".rds")) else .fw_project_path(file)
+  if (!is.null(file)) return(.fw_project_path(file))
+  # Nested keys are supported, but only an explicit file may select a
+  # location outside the configured folder.
+  parts <- strsplit(chartr("\\", "/", name), "/", fixed = TRUE)[[1]]
+  if (".." %in% parts) {
+    stop("A cache name cannot contain a '..' path component. Use file for a custom path.", call. = FALSE)
+  }
+  file.path(.get_cache_dir(), paste0(name, ".rds"))
 }
 
 # -----------------------------------------------------------------------------
@@ -299,19 +349,7 @@ save_table <- function(data, name, format = "csv", public = FALSE, overwrite = T
     xlsx = ".xlsx",
     parquet = ".parquet"
   )
-  file_path <- file.path(tables_dir, paste0(name, ext))
-
-  # Check for existing file
-
-  if (file.exists(file_path) && !overwrite) {
-    cli::cli_abort("File already exists: {.path {file_path}}. Use overwrite = TRUE to replace.")
-  }
-  # A name with / saves into subfolders
-  dir.create(dirname(file_path), recursive = TRUE, showWarnings = FALSE)
-  held <- .fw_locked_data_at(file_path)
-  if (!is.null(held)) {
-    stop(.fw_locked_message("save_table()", held, "Save under another name."), call. = FALSE)
-  }
+  file_path <- .fw_output_paths(tables_dir, name, ext, overwrite, "save_table()")
 
   # Save based on format
   tryCatch({
@@ -428,14 +466,7 @@ save_figure <- function(plot = NULL, name, format = "png", width = 8, height = 6
   .ensure_output_dir(figures_dir, "figures")
 
   # One file per format; every one is checked before any is written
-  file_paths <- file.path(figures_dir, paste0(name, ".", formats))
-  if (!overwrite) {
-    for (file_path in file_paths[file.exists(file_paths)]) {
-      cli::cli_abort("File already exists: {.path {file_path}}. Use overwrite = TRUE to replace.")
-    }
-  }
-  # A name with / saves into subfolders
-  dir.create(dirname(file_paths[1]), recursive = TRUE, showWarnings = FALSE)
+  file_paths <- .fw_output_paths(figures_dir, name, paste0(".", formats), overwrite, "save_figure()")
 
   # Save the figure
   for (i in seq_along(formats)) {
@@ -598,18 +629,7 @@ save_model <- function(model, name, public = FALSE, overwrite = TRUE, ...) {
   .ensure_output_dir(models_dir, "models")
 
   # Determine file path
-  file_path <- file.path(models_dir, paste0(name, ".rds"))
-
-  # Check for existing file
-  if (file.exists(file_path) && !overwrite) {
-    cli::cli_abort("File already exists: {.path {file_path}}. Use overwrite = TRUE to replace.")
-  }
-  # A name with / saves into subfolders
-  dir.create(dirname(file_path), recursive = TRUE, showWarnings = FALSE)
-  held <- .fw_locked_data_at(file_path)
-  if (!is.null(held)) {
-    stop(.fw_locked_message("save_model()", held, "Save under another name."), call. = FALSE)
-  }
+  file_path <- .fw_output_paths(models_dir, name, ".rds", overwrite, "save_model()")
 
   # Save the model
   tryCatch({
@@ -673,17 +693,19 @@ save_report <- function(file, name = NULL, public = FALSE, overwrite = TRUE, mov
   # Ensure directory exists (lazy creation)
   .ensure_output_dir(reports_dir, "reports")
 
-  # Determine destination file path
-  if (is.null(name)) {
-    dest_file <- file.path(reports_dir, basename(file))
-  } else {
-    ext <- tools::file_ext(file)
-    dest_file <- file.path(reports_dir, paste0(name, if (nzchar(ext)) paste0(".", ext) else ""))
+  ext <- tools::file_ext(file)
+  suffix <- if (!is.null(name) && nzchar(ext)) paste0(".", ext) else ""
+  dest_file <- .fw_output_paths(reports_dir, name %||% basename(file), suffix, overwrite, "save_report()")
+  if (.fw_same_file(file, dest_file)) {
+    stop("Report source and destination are the same file.", call. = FALSE)
   }
-
-  # Check for existing file
-  if (file.exists(dest_file) && !overwrite) {
-    cli::cli_abort("File already exists: {.path {dest_file}}. Use overwrite = TRUE to replace.")
+  if (move) {
+    if (.fw_project_db_file(file)) stop("Cannot move the project database.", call. = FALSE)
+    held <- .fw_locked_data_at(file)
+    if (!is.null(held)) {
+      stop(.fw_locked_message("save_report()", held, "Use move = FALSE to copy the file.",
+                              headline = "%s does not move locked data."), call. = FALSE)
+    }
   }
 
   # Copy or move the file
@@ -791,12 +813,7 @@ save_notebook <- function(file, name = NULL, format = "html", public = FALSE,
     pdf = ".pdf",
     docx = ".docx"
   )
-  dest_file <- file.path(notebooks_dir, paste0(name, ext))
-
-  # Check for existing file
-  if (file.exists(dest_file) && !overwrite) {
-    cli::cli_abort("File already exists: {.path {dest_file}}. Use overwrite = TRUE to replace.")
-  }
+  dest_file <- .fw_output_paths(notebooks_dir, name, ext, overwrite, "save_notebook()")
 
   # Create temp directory for rendering
 

@@ -723,64 +723,6 @@ bootstrap_project_init <- function(output_file = "init.R", overwrite = FALSE) {
   invisible(NULL)
 }
 
-#' Initialize git repository
-#' @keywords internal
-.init_git_repo <- function(target_dir = ".") {
-  # Check git is available
-  if (!nzchar(Sys.which("git"))) {
-    message("Note: Git not found. Skipping repository initialization.")
-    return(invisible(NULL))
-  }
-
-  git_dir <- file.path(target_dir, ".git")
-
-  if (file.exists(git_dir)) {
-    return(invisible(NULL))
-  }
-
-  tryCatch({
-    # Initialize git
-    old_wd <- getwd()
-    on.exit(setwd(old_wd), add = TRUE)
-
-    if (!is.null(target_dir) && target_dir != ".") {
-      setwd(target_dir)
-    }
-
-    # Initialize repo
-    init_status <- system("git init", ignore.stdout = TRUE, ignore.stderr = TRUE)
-    if (init_status != 0) {
-      stop("git init failed")
-    }
-
-    # Add all files
-    add_status <- system("git add .", ignore.stdout = TRUE, ignore.stderr = TRUE)
-    if (add_status != 0) {
-      stop("git add failed")
-    }
-
-    # Force-add .gitignore files in private directories (defense-in-depth)
-    private_gitignores <- c(
-      "inputs/raw/.gitignore",
-      "inputs/intermediate/.gitignore",
-      "inputs/final/.gitignore",
-      "inputs/reference/.gitignore",
-      "outputs/private/.gitignore"
-    )
-    for (gitignore_path in private_gitignores) {
-      if (file.exists(gitignore_path)) {
-        system(paste0("git add -f ", gitignore_path), ignore.stdout = TRUE, ignore.stderr = TRUE)
-      }
-    }
-
-    message("\u2713 Git repository initialized")
-  }, error = function(e) {
-    message("Note: Could not initialize git repository. You can run 'git init' manually if needed.")
-  })
-
-  invisible(NULL)
-}
-
 #' Configure git hooks based on environment variables
 #' @keywords internal
 .configure_git_hooks <- function(target_dir = ".") {

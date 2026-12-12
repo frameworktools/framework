@@ -34,7 +34,8 @@ setup_cloud_packages <- function() {
   list(
     list(name = "dplyr", source = "cran", version = NULL, auto_attach = TRUE, repo = NULL),
     list(name = "janitor", source = "cran", version = "2.1.0", auto_attach = FALSE, repo = NULL),
-    list(name = "tidyr", source = "cran", version = NULL, auto_attach = FALSE, repo = NULL)
+    # The mocked install is followed by a real namespace check. Use an Import.
+    list(name = "digest", source = "cran", version = NULL, auto_attach = FALSE, repo = NULL)
   )
 }
 
@@ -110,7 +111,7 @@ test_that("pull_all() lists every part's changes, asks once, then applies them a
   expect_identical(out[1:5], c(
     "Changes from Framework Cloud:",
     "Packages (revision rev-1):",
-    "  Packages to add: tidyr",
+    "  Packages to add: digest",
     paste0("  Packages that differ: janitor (local 2.2.0, Cloud 2.1.0) — kept; ",
            "pull_all(overwrite = TRUE) uses Cloud's"),
     "  Only in this project (kept): here"
@@ -119,7 +120,7 @@ test_that("pull_all() lists every part's changes, asks once, then applies them a
   expect_match(out[7], "^  \\d+ to add$")
   expect_true(all(c("Data registry (revision data-1):", "  Entries to add: inputs.raw.visits") %in% out))
   expect_length(result$applied, 0L)
-  expect_identical(result$packages$added, "tidyr")
+  expect_identical(result$packages$added, "digest")
   expect_identical(result$data_registry$added, "inputs.raw.visits")
   expect_false(file.exists(file.path(root, ".framework/setup.lock.json")))
   expect_false(file.exists(file.path(root, ".framework/data.lock.json")))
@@ -136,9 +137,9 @@ test_that("pull_all() lists every part's changes, asks once, then applies them a
   expect_identical(result$applied, c("packages", "skills", "data_registry"))
   expect_length(result$failed, 0L)
   expect_true("✓ Data registry: 1 entry added or updated" %in% out)
-  expect_identical(cloud$installed, "tidyr")
+  expect_identical(cloud$installed, "digest")
   packages <- .setup_local_packages(root)
-  expect_identical(names(packages), c("dplyr", "janitor", "here", "tidyr"))
+  expect_identical(names(packages), c("dplyr", "janitor", "here", "digest"))
   expect_identical(packages$janitor$version, "2.2.0")
   expect_true(file.exists(file.path(root, ".claude/skills/framework-data/SKILL.md")))
   expect_true("inputs.raw.visits" %in% names(.data_registry_local(root)))
@@ -185,7 +186,7 @@ test_that("pull_all() applies the parts it can and names the one it couldn't", {
     paste0("pull_all() did not finish. Applied: Packages, Skills. ",
            "Not applied: Data registry (This Framework Cloud server has no data registry endpoint yet)."),
     fixed = TRUE)
-  expect_identical(cloud$installed, "tidyr")
+  expect_identical(cloud$installed, "digest")
   expect_identical(lock_revision(root, "setup.lock.json"), "rev-1")
   expect_false(file.exists(file.path(root, ".framework/data.lock.json")))
 })
@@ -217,8 +218,8 @@ setup_package_reply <- function(cloud) {
     changes <- list(added = list(list(name = "here", source = "cran", version = NULL, auto_attach = FALSE, repo = NULL)),
                     changed = list(list(name = "janitor", from = list(source = "cran", version = "2.1.0"),
                                         to = list(source = "cran", version = "2.2.0"))),
-                    removed = if (isTRUE(body$remove)) list(list(name = "tidyr")) else list(),
-                    kept = if (isTRUE(body$remove)) list() else list(list(name = "tidyr")))
+                    removed = if (isTRUE(body$remove)) list(list(name = "digest")) else list(),
+                    kept = if (isTRUE(body$remove)) list() else list(list(name = "digest")))
     list(applied = !isTRUE(body$dry_run), revision = if (isTRUE(body$dry_run)) cloud$revision else "rev-2", changes = changes)
   }
 }
@@ -268,7 +269,7 @@ test_that("push_all() previews every part, asks once, and pushes them all", {
     "Packages:",
     "  Packages to add: here",
     "  Packages to change: janitor (2.1.0 -> 2.2.0)",
-    "  On Cloud only (kept): tidyr",
+    "  On Cloud only (kept): digest",
     "  This changes Test Project's package list on Framework Cloud. New setups, zips, and Update on GitHub will use it.",
     "Skills:",
     "  Skills to push: analysis",
@@ -292,7 +293,7 @@ test_that("push_all() previews every part, asks once, and pushes them all", {
   expect_null(cloud$skills_pushed)
 
   out <- capture.output(result <- push_all(root, remove = TRUE, confirm = TRUE), type = "message")
-  expect_true("  Packages to remove: tidyr" %in% out)
+  expect_true("  Packages to remove: digest" %in% out)
   expect_true("✓ Packages pushed: revision rev-2 (1 added, 1 changed, 1 removed)" %in% out)
   expect_true("✓ Skills pushed: analysis" %in% out)
   expect_true("\u2713 Data registry pushed: revision data-2 (1 added)" %in% out)

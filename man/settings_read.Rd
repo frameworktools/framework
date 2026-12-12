@@ -7,7 +7,7 @@
 settings_read(settings_file = NULL, environment = NULL)
 }
 \arguments{
-\item{settings_file}{Path to settings file (default: auto-discover settings.yml or config.yml)}
+\item{settings_file}{Path to settings file (default: auto-discover settings.yml, settings.yaml, or config.yml)}
 
 \item{environment}{Active environment name (default: R_CONFIG_ACTIVE or "default")}
 }
@@ -15,7 +15,7 @@ settings_read(settings_file = NULL, environment = NULL)
 The settings as a list
 }
 \description{
-Reads the project settings from settings.yml or config.yml with environment-aware
+Reads the project settings from settings.yml, settings.yaml, or config.yml with environment-aware
 merging and split file resolution. Auto-discovers the settings file if not specified.
 }
 \details{

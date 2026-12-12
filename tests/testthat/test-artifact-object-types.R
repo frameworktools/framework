@@ -74,7 +74,7 @@ test_that("column summaries cover numbers, text, booleans, factors, and dates ov
   expect_identical(groups$top[[1]], list(value = "a", count = 50L))
   text <- column(table, "text")$summary
   expect_length(text$top, 8L)
-  expect_identical(text$top[[1]], list(value = strrep("x", 80), count = 3L))
+  expect_identical(text$top[[1]], list(value = strrep("x", 100), count = 3L))
   dates <- column(table, "date")$summary
   expect_identical(c(dates$min, dates$max), c("2026-01-01", "2026-04-09"))
 })
@@ -137,9 +137,10 @@ test_that("ANOVA tables keep their row names", {
   expect_identical(table$role, "anova")
   expect_identical(column_names(table)[1:2], c("row", "Df"))
   expect_identical(vapply(table$rows, `[[`, character(1), 1), c("wt", "hp", "Residuals"))
-  summary_table <- export_artifact(summary(stats::aov(breaks ~ wool * tension, warpbreaks)))$document$tables[[1]]
+  source <- summary(stats::aov(breaks ~ wool * tension, warpbreaks))
+  summary_table <- export_artifact(source)$document$tables[[1]]
   expect_identical(vapply(summary_table$rows, `[[`, character(1), 1),
-                   c("wool", "tension", "wool:tension", "Residuals"))
+                   rownames(source[[1]]))
   strata <- export_artifact(summary(stats::aov(yield ~ N * P + Error(block), npk)))$document
   expect_length(strata$tables, 2L)
   expect_true(all(table_roles(strata) == "anova"))
@@ -507,4 +508,49 @@ test_that("survival, multinomial, additive, and fixest models describe their var
   absorbed <- export_artifact(fixest::feols(mpg ~ wt + i(gear, ref = 3) | cyl, mtcars))$document
   expect_identical(vapply(absorbed$variables, `[[`, character(1), "name"), c("mpg", "wt", "gear", "cyl"))
   expect_identical(term_parts(absorbed)[["gear::5"]], list(list(variable = "gear", level = "5")))
+})
+
+test_that("mixed-model statistics do not depend on the position of denominator df", {
+  table <- cbind(Estimate = 10.47, "Std. Error" = 0.80, df = 161,
+                 "t value" = 13.02, "Pr(>|t|)" = 6.4e-27)
+  rownames(table) <- "Days"
+  result <- .fw_mixed_coefficients(table)
+  expect_equal(result$statistic, 13.02)
+  expect_identical(result$p_value, 6.4e-27)
+  expect_identical(result$term, "Days")
+  expect_null(.fw_mixed_coefficients(table[, 1:3, drop = FALSE])$statistic)
+})
+
+test_that("robust fits are not exported as ordinary least squares", {
+  skip_if_not_installed("MASS")
+  fit <- MASS::rlm(mpg ~ wt, mtcars)
+  result <- export_artifact(fit)$document
+  expect_identical(result$kind, "table")
+  expect_identical(result$tables[[1]]$title, "Robust linear regression")
+  expect_equal(result$tables[[1]]$rows[[2]][[2]], unname(stats::coef(fit)[2]))
+  expect_identical(export_artifact(stats::coef(summary(fit)))$document$kind, "table")
+})
+
+test_that("coefficient test matrices export matching structured and CSV columns", {
+  object <- structure(matrix(1:8, nrow = 2, dimnames = list(c("a", "b"),
+    c("Estimate", "Std. Error", "t value", "Pr(>|t|)"))), class = "coeftest")
+  bundle <- .fw_bundle_build(object)
+  on.exit(unlink(bundle$path, recursive = TRUE))
+  csv <- utils::read.csv(file.path(bundle$path, "data.csv"), check.names = FALSE)
+  document <- jsonlite::read_json(file.path(bundle$path, "representation.json"))
+  expect_identical(names(csv), c("row", colnames(object)))
+  expect_identical(column_names(document$tables[[1]]), names(csv))
+  expect_identical(csv$Estimate, 1:2)
+})
+
+test_that("formatted text and animations cannot be mistaken for files or static plots", {
+  for (type in c("framework_table", "knit_asis", "knitr_kable", "html")) {
+    object <- structure("private text", class = type)
+    error <- tryCatch(publish(object, to = "cloud"), error = identity)
+    expect_match(conditionMessage(error), "underlying data frame")
+    expect_no_match(conditionMessage(error), "private text")
+  }
+  anim <- structure(list(), class = c("gganim", "ggplot"))
+  expect_error(export_artifact(anim), "Render the animation")
+  expect_error(export_artifact(list(anim)), "Render the animation")
 })

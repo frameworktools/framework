@@ -3,8 +3,9 @@
 #' @param value The value to cache
 #' @param file Optional file path to store the cache (default: `cache/{name}.rds`)
 #' @param expire_after Optional expiration time in hours (default: from config)
+#' @param dependencies Resolved dependencies or NULL.
 #' @keywords internal
-.set_cache <- function(name, value, file = NULL, expire_after = NULL) {
+.set_cache <- function(name, value, file = NULL, expire_after = NULL, dependencies = NULL) {
   # Validate arguments
   checkmate::assert_string(name, min.chars = 1)
   checkmate::assert_string(file, min.chars = 1, null.ok = TRUE)
@@ -27,15 +28,24 @@
     })
   }
 
+  if (dir.exists(cache_file)) stop("Cache path is a directory: ", cache_file, call. = FALSE)
+
+  if (.fw_project_db_file(cache_file)) {
+    stop("A cache file cannot replace the project database.", call. = FALSE)
+  }
+
   # A cache file never replaces locked data
   held <- .fw_locked_data_at(cache_file)
   if (!is.null(held)) {
     stop(.fw_locked_message("cache()", held, "Store the cache in another file."), call. = FALSE)
   }
 
-  # Save value to RDS file
+  # Serialize alongside the destination. A failed serialization must leave
+  # the previous file intact, and readers should never see a partial RDS.
+  staged <- tempfile(".fw-cache-", tmpdir = cache_dir)
+  on.exit(unlink(staged, expand = FALSE), add = TRUE)
   tryCatch(
-    saveRDS(value, cache_file),
+    saveRDS(value, staged),
     error = function(e) {
       stop(sprintf("Failed to save cache file: %s", e$message))
     }
@@ -43,7 +53,7 @@
 
   # Calculate hash from file
   hash <- tryCatch(
-    .calculate_file_hash(cache_file),
+    .calculate_file_hash(staged),
     error = function(e) {
       stop(sprintf("Failed to calculate file hash: %s", e$message))
     }
@@ -51,7 +61,8 @@
 
   # The cache file, relative to the project root (the Python package reads
   # this to tell R's entries from its own)
-  stored_path <- .fw_project_relative_path(cache_file)
+  stored_path <- file.path(dirname(.fw_project_relative_path(staged)), basename(cache_file))
+  stored_path <- sub("^\\./", "", stored_path)
 
   # Calculate expiration time
   now <- lubridate::now()
@@ -75,7 +86,7 @@
     return(FALSE)
   }
 
-  on.exit(DBI::dbDisconnect(con))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
 
   # A framework.db made before scaffold() has no cache table yet, so the
   # value would never be found again
@@ -83,53 +94,56 @@
     suppressMessages(.ensure_framework_db())
   }
 
-  if (DBI::dbExistsTable(con, "cache")) {
-    .fw_db_write(con, {
-      # Databases created before file_path existed get the column added.
-      # The check and ALTER run inside the write transaction so two
-      # processes cannot both add the column.
-      if (!"file_path" %in% DBI::dbListFields(con, "cache")) {
-        tryCatch(
-          DBI::dbExecute(con, "ALTER TABLE cache ADD COLUMN file_path TEXT"),
-          error = function(e) stop(sprintf("Failed to add cache.file_path: %s", e$message))
-        )
-      }
+  if (!DBI::dbExistsTable(con, "cache")) {
+    stop("Cannot store a cache entry without a project cache table.", call. = FALSE)
+  }
+  .fw_db_write(con, {
+    # Databases created before file_path existed get the column added.
+    # The check and ALTER run inside the write transaction so two
+    # processes cannot both add the column.
+    if (!"file_path" %in% DBI::dbListFields(con, "cache")) {
+      tryCatch(
+        DBI::dbExecute(con, "ALTER TABLE cache ADD COLUMN file_path TEXT"),
+        error = function(e) stop(sprintf("Failed to add cache.file_path: %s", e$message))
+      )
+    }
 
-      # Check if entry exists
-      entry_exists <- tryCatch(
-        DBI::dbGetQuery(con, "SELECT 1 FROM cache WHERE name = ?", list(name)),
+    # Check if entry exists
+    entry_exists <- tryCatch(
+      DBI::dbGetQuery(con, "SELECT 1 FROM cache WHERE name = ?", list(name)),
+      error = function(e) {
+        stop(sprintf("Failed to query database: %s", e$message))
+      }
+    )
+
+    if (nrow(entry_exists) > 0) {
+      # Update existing entry
+      tryCatch(
+        DBI::dbExecute(
+          con,
+          "UPDATE cache SET file_path = ?, hash = ?, expire_at = ?, last_read_at = ?, updated_at = ? WHERE name = ?",
+          list(stored_path, as.character(hash), expire_at, now, now, name)
+        ),
         error = function(e) {
-          stop(sprintf("Failed to query database: %s", e$message))
+          stop(sprintf("Failed to update cache record: %s", e$message))
         }
       )
-
-      if (nrow(entry_exists) > 0) {
-        # Update existing entry
-        tryCatch(
-          DBI::dbExecute(
-            con,
-            "UPDATE cache SET file_path = ?, hash = ?, expire_at = ?, last_read_at = ?, updated_at = ? WHERE name = ?",
-            list(stored_path, as.character(hash), expire_at, now, now, name)
-          ),
-          error = function(e) {
-            stop(sprintf("Failed to update cache record: %s", e$message))
-          }
-        )
-      } else {
-        # Insert new entry
-        tryCatch(
-          DBI::dbExecute(
-            con,
-            "INSERT INTO cache (name, file_path, hash, expire_at, last_read_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            list(name, stored_path, as.character(hash), expire_at, now, now, now)
-          ),
-          error = function(e) {
-            stop(sprintf("Failed to insert cache record: %s", e$message))
-          }
-        )
-      }
-    })
-  }
+    } else {
+      # Insert new entry
+      tryCatch(
+        DBI::dbExecute(
+          con,
+          "INSERT INTO cache (name, file_path, hash, expire_at, last_read_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          list(name, stored_path, as.character(hash), expire_at, now, now, now)
+        ),
+        error = function(e) {
+          stop(sprintf("Failed to insert cache record: %s", e$message))
+        }
+      )
+    }
+    .fw_depends_record(con, name, dependencies)
+    fs::file_move(staged, cache_file)
+  })
 
   value
 }
@@ -151,13 +165,5 @@ cache <- function(name, value, file = NULL, expire_after = NULL, depends_on = NU
 
   expire_after <- .normalize_expire_after(expire_after)
   dependencies <- if (!is.null(depends_on)) .fw_depends_resolve(depends_on) else NULL
-  .fw_cache_store(name, value, file, expire_after, dependencies)
-}
-
-# Store a value and record its dependencies (NULL removes them)
-#' @keywords internal
-.fw_cache_store <- function(name, value, file, expire_after, dependencies) {
-  result <- .set_cache(name, value, file, expire_after)
-  .fw_depends_record(name, dependencies)
-  result
+  .set_cache(name, value, file, expire_after, dependencies)
 }

@@ -26,14 +26,7 @@ test_that(".has_column() works on SQLite", {
 test_that(".has_column() works on PostgreSQL if available", {
   skip_if_no_driver("RPostgres", "PostgreSQL")
 
-  config <- list(
-    driver = "postgres",
-    host = fw_test_server("postgres")$host,
-    port = fw_test_server("postgres")$port,
-    database = "framework_test",
-    user = "framework",
-    password = fw_test_server("postgres")$password
-  )
+  config <- skip_if_no_test_server("postgres")
 
   conn <- tryCatch(.connect_postgres(config), error = function(e) NULL)
   if (is.null(conn)) skip("PostgreSQL not available")
@@ -49,14 +42,7 @@ test_that(".has_column() works on PostgreSQL if available", {
 test_that(".has_column() works on MySQL if available", {
   skip_if_no_driver("RMariaDB", "MySQL")
 
-  config <- list(
-    driver = "mysql",
-    host = fw_test_server("mysql")$host,
-    port = fw_test_server("mysql")$port,
-    database = "framework_test",
-    user = "framework",
-    password = fw_test_server("postgres")$password
-  )
+  config <- skip_if_no_test_server("mysql")
 
   conn <- tryCatch(.connect_mysql(config), error = function(e) NULL)
   if (is.null(conn)) skip("MySQL not available")

@@ -158,14 +158,7 @@ test_that("connection_with_transaction() works", {
 test_that("Transactions work on PostgreSQL if available", {
   skip_if_no_driver("RPostgres", "PostgreSQL")
 
-  config <- list(
-    driver = "postgres",
-    host = fw_test_server("postgres")$host,
-    port = fw_test_server("postgres")$port,
-    database = "framework_test",
-    user = "framework",
-    password = fw_test_server("postgres")$password
-  )
+  config <- skip_if_no_test_server("postgres")
 
   conn <- tryCatch(.connect_postgres(config), error = function(e) NULL)
   if (is.null(conn)) skip("PostgreSQL not available")

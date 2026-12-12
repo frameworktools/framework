@@ -46,7 +46,8 @@ fixest, and \code{mgcv::gam} models become coefficients with standard
 errors and 95\% Wald intervals, fit statistics, and a description of
 the model. Mixed models add random effects and gam models add smooth
 terms. Models never carry observations, residuals, fitted values, or
-the model object itself.
+the model object itself. Grouping terms report their labels and
+counts. Fixed-effect terms retain their category names.
 \item brms models and rstanarm models from \code{stan_glm()}, \code{stan_glm.nb()},
 \code{stan_lm()}, \code{stan_aov()}, \code{stan_glmer()}, \code{stan_lmer()}, and
 \code{stan_glmer.nb()} become posterior summaries: the posterior mean and
@@ -54,8 +55,27 @@ SD, a 95\% equal-tailed credible interval, R-hat, and bulk and tail ESS
 for each parameter. Logit and log-link count models add odds or rate
 ratios summarized over the exponentiated draws. Group-level SDs and
 correlations, priors, and sampler diagnostics are included. LOO and
-WAIC appear only when the fit already stores them. The draws are never
-published.
+WAIC appear only when the fit already stores them. Sharing the fit
+excludes its draws.
+\item Survival curves (\code{survfit} and \code{cuminc}) retain the fitted time
+points, group labels, and estimates. \code{survdiff} and \code{cox.zph} become
+test tables. Passing a \code{Surv} response, posterior draws data frame,
+or MCMC chain matrix directly publishes its individual values.
+\item Model summaries, named lists of supported fits, \code{fixest_multi},
+\code{emmGrid}, \code{TukeyHSD}, pooled estimates, and bootstrap standard errors
+become result tables. Specialized regression tables include \code{rlm},
+\code{rq}, \code{lm_robust}, \code{mlm}, \code{nls}, \code{clm}, \code{gls}, \code{lme}, \code{glmmTMB}, GEE,
+survey GLMs, panel, beta, zero-inflated, and meta-analysis fits.
+\item Trees, random forests, XGBoost, SVM, glmnet, supported parsnip and
+workflow fits, ROC, confusion matrices, PCA, and clustering become
+selected model statistics, importance, or loadings. Forecasts include
+future values and intervals. Sharing \code{ts}, \code{xts}, or \code{zoo} directly
+shares the indexed data.
+\item Grid grobs, ggplot gtables, GGally matrices, pheatmap, forestplot,
+ggsurvplot, base histograms, and densities use static graphics.
+Load the package that created a restored object before publishing it.
+\item \code{\link[=show_table]{show_table()}} shares its formatted cells. HTML kable, table1,
+tinytable, and huxtable results share rendered HTML.
 \item ggplot and patchwork plots, bayesplot plots, base graphics saved with \code{recordPlot()},
 and lattice plots become an SVG figure (7 by 5 inches, transparent
 background; see \code{background}) when svglite is installed, otherwise a
@@ -188,8 +208,8 @@ count and column summaries still cover every row, and the reader names
 the rows it shows. Use this rather than \code{publish(head(df))}, which
 publishes a 6-row table, or \code{publish(glimpse(df))}, which publishes the
 whole data frame. A slice or a profile is still asked about in a
-project with \code{security: sensitive: true}: summaries can show values
-such as the most frequent strings. A storage bucket (\code{to = "bucket"})
+sensitive project. Profiles include frequent text values, ranges,
+counts, and dates even with \code{rows = 0}. A storage bucket (\code{to = "bucket"})
 takes no \code{rows}: its plain CSV can't record which rows were sent.
 Default \code{NULL}: every row.}
 

@@ -279,7 +279,7 @@ test_that("git_security_audit skips git checks when git not available", {
 
 
 test_that("git_security_audit respects history_depth parameter", {
-  skip_if_not(file.exists(".git"), "Requires git repository")
+  skip_if_not(nzchar(Sys.which("git")), "Requires git")
 
   test_dir <- tempfile()
   dir.create(test_dir)
@@ -574,6 +574,7 @@ test_that("git_security_audit validates arguments", {
 
 
 test_that("git_security_audit handles sensitive filename patterns", {
+  skip_if_not(nzchar(Sys.which("git")), "Requires git")
   test_dir <- tempfile()
   dir.create(test_dir)
   old_wd <- getwd()
@@ -599,7 +600,7 @@ test_that("git_security_audit handles sensitive filename patterns", {
 
   # Commit file with sensitive name pattern
   writeLines("test", "password_data.csv")
-  system2("git", c("add", "password_data.csv"), stdout = FALSE, stderr = FALSE)
+  system2("git", c("add", "-f", "password_data.csv"), stdout = FALSE, stderr = FALSE)
   system2("git", c("commit", "-m", "test"), stdout = FALSE, stderr = FALSE)
 
   writeLines("", ".gitignore")
@@ -607,11 +608,7 @@ test_that("git_security_audit handles sensitive filename patterns", {
   # Run audit with git history
   audit <- git_security_audit(history_depth = "all", verbose = FALSE)
 
-  # Should detect sensitive pattern in git history
-  # (The file has "password" in name and is a .csv data file)
-  if (nrow(audit$findings$git_history_issues) > 0) {
-    expect_true(any(grepl("password", audit$findings$git_history_issues$file, ignore.case = TRUE)))
-  }
+  expect_true("password_data.csv" %in% audit$findings$git_history_issues$file)
 })
 
 test_that("private folders are the ones the gitignore templates ignore", {

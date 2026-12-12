@@ -79,7 +79,7 @@ test_that("slugify converts names correctly", {
 
 test_that("make_notebook slugifies filenames but preserves titles", {
   # Create temp directory with minimal setup
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -120,7 +120,7 @@ test_that("make_notebook slugifies filenames but preserves titles", {
 
 test_that("make_notebook creates notebooks with author config reference", {
   # Create temp directory with minimal setup
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -168,7 +168,7 @@ test_that("make_notebook creates notebooks with author config reference", {
 
 test_that("make_notebook respects default_notebook_format config", {
   # Create temp directory
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -199,7 +199,7 @@ test_that("make_notebook respects default_notebook_format config", {
 
 test_that("make_notebook defaults to quarto when config missing format", {
   # Create temp directory
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -229,7 +229,7 @@ test_that("make_notebook defaults to quarto when config missing format", {
 
 test_that("make_qmd() always creates Quarto notebooks", {
   # Create temp directory
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -260,7 +260,7 @@ test_that("make_qmd() always creates Quarto notebooks", {
 
 test_that("make_rmd() always creates RMarkdown notebooks", {
   # Create temp directory
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -291,7 +291,7 @@ test_that("make_rmd() always creates RMarkdown notebooks", {
 
 test_that("aliases work with custom stubs and directories", {
   # Create temp directory
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -322,7 +322,7 @@ test_that("aliases work with custom stubs and directories", {
 
 test_that("make_notebook type parameter overrides config", {
   # Create temp directory
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({

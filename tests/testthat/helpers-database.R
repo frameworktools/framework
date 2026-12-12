@@ -116,7 +116,7 @@ get_test_connections <- function() {
       port = fw_test_server("mysql")$port,
       database = "framework_test",
       user = "framework",
-      password = fw_test_server("postgres")$password
+      password = fw_test_server("mysql")$password
     )
   }
 
@@ -129,7 +129,7 @@ get_test_connections <- function() {
       port = fw_test_server("mariadb")$port,
       database = "framework_test",
       user = "framework",
-      password = fw_test_server("postgres")$password
+      password = fw_test_server("mariadb")$password
     )
   }
 

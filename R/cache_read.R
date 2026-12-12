@@ -98,24 +98,14 @@ cache_list <- function() {
   # Convert timestamps and determine status
   now <- Sys.time()
 
-  safe_posix <- function(x) {
-    tryCatch(
-      as.POSIXct(x),
-      error = function(e) {
-        suppressWarnings(lubridate::ymd_hms(x, quiet = TRUE))
-      }
-    )
+  for (field in c("expire_at", "created_at", "updated_at", "last_read_at")) {
+    result[[field]] <- .fw_db_time(result[[field]])
   }
-
-  result$expire_at <- safe_posix(result$expire_at)
-  result$created_at <- safe_posix(result$created_at)
-  result$updated_at <- safe_posix(result$updated_at)
-  result$last_read_at <- safe_posix(result$last_read_at)
 
   result$status <- ifelse(
     is.na(result$expire_at),
     "active",
-    ifelse(now > result$expire_at, "expired", "active")
+    ifelse(now >= result$expire_at, "expired", "active")
   )
 
   result
@@ -134,14 +124,14 @@ cache_list <- function() {
         FALSE
       }
     )
-    if (!is.logical(result) || length(result) != 1) {
+    if (!is.logical(result) || length(result) != 1 || is.na(result)) {
       warning("Refresh function must return a single boolean value")
       return(FALSE)
     }
     return(result)
   }
 
-  if (!is.logical(refresh) || length(refresh) != 1) {
+  if (!is.logical(refresh) || length(refresh) != 1 || is.na(refresh)) {
     warning("Refresh parameter must be a single boolean value or a function")
     return(FALSE)
   }
@@ -246,17 +236,31 @@ cache_list <- function() {
 
   # Check if cache has expired
   if (!is.na(result$expire_at)) {
-    expire_at <- tryCatch(
-      as.POSIXct(result$expire_at),
-      error = function(e) {
-        suppressWarnings(lubridate::ymd_hms(result$expire_at, quiet = TRUE))
-      }
-    )
-    if (Sys.time() > expire_at) {
+    expire_at <- .fw_db_time(result$expire_at)
+    if (is.na(expire_at) || Sys.time() >= expire_at) {
       message(sprintf("Cache '%s' has expired", name))
-      .remove_cache(name, file)
+      # Keep the dependency record for recomputation. A read must also
+      # never evict a newer value written after this expiry check.
       return(NULL)
     }
+  }
+
+  # Verify hash matches
+  current_hash <- tryCatch(
+    .calculate_file_hash(cache_file),
+    error = function(e) {
+      warning(sprintf("Failed to calculate file hash: %s", e$message))
+      return(NULL)
+    }
+  )
+
+  if (is.null(current_hash)) {
+    return(NULL)
+  }
+
+  if (!isTRUE(as.character(current_hash) == result$hash)) {
+    warning(sprintf("Hash mismatch for cache '%s' - cache may be corrupted", name))
+    return(NULL)
   }
 
   # Read the actual value from RDS
@@ -273,24 +277,6 @@ cache_list <- function() {
 
   if (read_failed) {
     message(sprintf("Failed to read cache '%s'", name))
-    return(NULL)
-  }
-
-  # Verify hash matches
-  current_hash <- tryCatch(
-    .calculate_file_hash(cache_file),
-    error = function(e) {
-      warning(sprintf("Failed to calculate file hash: %s", e$message))
-      return(NULL)
-    }
-  )
-
-  if (is.null(current_hash)) {
-    return(NULL)
-  }
-
-  if (as.character(current_hash) != result$hash) {
-    warning(sprintf("Hash mismatch for cache '%s' - cache may be corrupted", name))
     return(NULL)
   }
 
@@ -414,20 +400,20 @@ cache_remember <- function(name, expr, file = NULL, expire_after = NULL, refresh
   dependencies <- if (!is.null(depends_on)) .fw_depends_resolve(depends_on) else NULL
   state <- new.env(parent = emptyenv())
 
-  # Check if refresh is needed
+  # Keep the old file until computation succeeds. Deleting it here could
+  # bypass the lock check in .set_cache() or lose a working cached result.
   if (.validate_refresh(refresh)) {
     message(sprintf("Cache '%s' refresh requested", name))
-    .remove_cache(name, file)
-  }
-
-  # .get_cache() returns NULL on a miss and list(value = ...) on a hit, so a
-  # cached NULL counts as a hit
-  hit <- .get_cache(name, file, effective_expire, dependencies, state)
-  if (!is.null(hit)) {
-    return(hit$value)
+  } else {
+    hit <- .get_cache(name, file, effective_expire, dependencies, state)
+    if (!is.null(hit)) return(hit$value)
   }
   # A value stored with dependencies keeps them when it is recomputed
   # without them
+  if (is.null(dependencies) && is.null(state$carried)) {
+    stored <- .fw_depends_recorded(name)
+    if (!is.null(stored)) state$carried <- .fw_depends_recheck(stored$dependencies)$current
+  }
   if (is.null(dependencies) && !is.null(state$carried)) {
     dependencies <- state$carried
   }
@@ -442,7 +428,7 @@ cache_remember <- function(name, expr, file = NULL, expire_after = NULL, refresh
   )
 
   tryCatch(
-    .fw_cache_store(name, value, file, effective_expire, dependencies),
+    .set_cache(name, value, file, effective_expire, dependencies),
     error = function(e) {
       warning(sprintf("Failed to cache value: %s", e$message))
     }

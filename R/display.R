@@ -68,7 +68,9 @@ show_table <- function(data, caption = NULL, digits = NULL, big_mark = "", na = 
   header <- .fw_table_text(names(data))
   numeric <- vapply(data, function(column) is.numeric(column) && !is.logical(column), logical(1))
   cells <- lapply(data, .fw_table_column, digits = digits, big_mark = big_mark, na = na)
-  rows <- if (nrow(data) > 0L) do.call(paste, c(unname(cells), sep = " | ")) else character()
+  # Markdown escaping belongs to the rendered text, not the cell values.
+  markdown <- lapply(cells, .fw_table_text)
+  rows <- if (nrow(data) > 0L) do.call(paste, c(unname(markdown), sep = " | ")) else character()
   lines <- c(
     paste0("| ", paste(header, collapse = " | "), " |"),
     paste0("|", paste(ifelse(numeric, "---:", ":---"), collapse = "|"), "|"),
@@ -78,6 +80,10 @@ show_table <- function(data, caption = NULL, digits = NULL, big_mark = "", na = 
     lines <- c(lines, "", paste0(": ", trimws(gsub("\\s+", " ", caption))))
   }
   out <- knitr::asis_output(paste0(paste(lines, collapse = "\n"), "\n"))
+  # Retain precisely the visible values, including rounding and missing-value
+  # formatting. The raw data and its row names must stay out of the artifact.
+  attr(out, "cells") <- structure(cells, class = "data.frame", row.names = .set_row_names(nrow(data)))
+  attr(out, "caption") <- caption
   class(out) <- c("framework_table", class(out))
   out
 }
@@ -115,7 +121,6 @@ repr_markdown.framework_table <- function(obj, ...) {
   } else {
     text <- as.character(column)
   }
-  text <- .fw_table_text(text)
   text[missing] <- na
   text
 }

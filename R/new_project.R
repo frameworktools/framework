@@ -436,7 +436,7 @@ new <- function(name = NULL, location = NULL, type = NULL, browse = interactive(
 
 # Seams for tests
 #' @keywords internal
-.fw_interactive <- function() interactive()
+.fw_interactive <- function() rlang::is_interactive()
 
 #' @keywords internal
 .fw_readline <- function(prompt) readline(prompt)

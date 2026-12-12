@@ -24,7 +24,7 @@
   "string"
 }
 
-# Up to 8 most frequent values, ties in value order, long text cut to 80 characters.
+# Up to 8 most frequent values, ties in value order.
 #' @keywords internal
 .fw_artifact_top <- function(values, type) {
   counts <- table(as.character(values), useNA = "no")
@@ -33,8 +33,7 @@
   counts <- counts[order(-as.integer(counts), names(counts))][seq_len(min(8L, length(counts)))]
   lapply(seq_along(counts), function(i) {
     value <- names(counts)[i]
-    value <- if (identical(type, "boolean")) as.logical(value) else
-      if (nchar(value) > 80L) substr(value, 1L, 80L) else value
+    if (identical(type, "boolean")) value <- as.logical(value)
     list(value = value, count = as.integer(counts[[i]]))
   })
 }
@@ -159,6 +158,7 @@
     }
     if (is.matrix(column)) {
       labels <- colnames(column) %||% as.character(seq_len(ncol(column)))
+      if (inherits(column, c("Surv", "mcmc", "draws_matrix"))) column <- unclass(column)
       return(stats::setNames(lapply(seq_len(ncol(column)), function(j) column[, j]), paste0(name, ".", labels)))
     }
     stats::setNames(list(column), name)
@@ -174,9 +174,13 @@
   columns <- lapply(seq_along(data), function(i) {
     column <- data[[i]]
     type <- .fw_artifact_column_type(column)
-    entry <- list(name = names(data)[i], type = type)
+    name <- names(data)[i]
+    if (is.null(name) || is.na(name) || !nzchar(name)) name <- paste0("V", i)
+    entry <- list(name = name, type = type)
     entry$label <- .fw_artifact_label(column)
-    if (summaries && i <= 200L) entry$summary <- .fw_artifact_column_summary(column, type)
+    if (summaries && i <= 200L) {
+      entry$summary <- .fw_artifact_column_summary(column, type)
+    }
     entry
   })
   # A slice sends some rows; the summaries above cover all of them
@@ -204,7 +208,7 @@
   }
   rownames(data) <- NULL
   label <- if ("row" %in% names(data)) ".row" else "row"
-  data <- cbind(stats::setNames(data.frame(trimws(as.character(names)), stringsAsFactors = FALSE), label),
+  data <- cbind(stats::setNames(data.frame(as.character(names), stringsAsFactors = FALSE), label),
                 data)
   data
 }
@@ -263,14 +267,34 @@
 # Convert tabular objects (data frames, matrices, contingency tables) to a data frame.
 #' @keywords internal
 .fw_artifact_frame <- function(object) {
+  # Explicitly shared response matrices and simulation draws are tables.
+  # Extract the stored cells, bypassing class-specific print formatting.
+  if (is.matrix(object) && inherits(object, c("Surv", "mcmc", "draws_matrix"))) {
+    object <- unclass(object)
+  }
+  if (inherits(object, "sf")) {
+    stop("Publish a rendered map or explicitly select a table without the geometry column.", call. = FALSE)
+  }
+  if (inherits(object, "huxtable")) return(NULL)
+  if (inherits(object, c("ts", "zoo"))) return(.fw_series_frame(object))
   if (inherits(object, "framework_table_slice")) {
     frame <- object$frame[.fw_slice_rows(object$slice, nrow(object$frame)), , drop = FALSE]
     rownames(frame) <- NULL
     return(frame)
   }
   if (inherits(object, "table") || inherits(object, "xtabs")) return(.fw_artifact_contingency(object))
-  if (is.data.frame(object)) return(.fw_artifact_with_row_names(object))
+  if (is.data.frame(object)) {
+    data <- .fw_artifact_flat_columns(.fw_artifact_with_row_names(object))
+    nested <- vapply(data, function(x) is.list(x) && !inherits(x, "POSIXlt"), logical(1))
+    if (any(nested)) {
+      stop("Expand or remove list columns before publishing: ", paste(names(data)[nested], collapse = ", "), call. = FALSE)
+    }
+    return(data)
+  }
   if (is.matrix(object) && (is.numeric(object) || is.character(object) || is.logical(object))) {
+    # A coeftest matrix otherwise becomes one matrix-valued column and
+    # fails when the bundle writes its CSV companion.
+    if (inherits(object, "coeftest")) object <- unclass(object)
     data <- as.data.frame(object, stringsAsFactors = FALSE)
     if (is.null(colnames(object))) names(data) <- paste0("V", seq_len(ncol(object)))
     return(.fw_artifact_with_row_names(data, rownames(object)))
@@ -498,11 +522,18 @@
 }
 
 #' @keywords internal
-.fw_artifact_merMod <- function(object) {
-  table <- summary(object)$coefficients
+.fw_mixed_coefficients <- function(table) {
+  # lmerTest inserts denominator df before the t statistic. lme4 uses
+  # t or z depending on the fit and may omit the p-value altogether.
+  statistic <- intersect(c("t value", "z value"), colnames(table))
   p_column <- grep("^Pr\\(", colnames(table))
-  coefficients <- .fw_artifact_coefficients(rownames(table), table[, 1], table[, 2], table[, 3],
-                                            if (length(p_column)) table[, p_column[1]] else NULL)
+  .fw_artifact_coefficients(rownames(table), table[, "Estimate"], table[, "Std. Error"],
+                            if (length(statistic)) table[, statistic[1]],
+                            if (length(p_column)) table[, p_column[1]])
+}
+
+.fw_artifact_merMod <- function(object) {
+  coefficients <- .fw_mixed_coefficients(summary(object)$coefficients)
   components <- as.data.frame(lme4::VarCorr(object), stringsAsFactors = FALSE)
   correlation <- !is.na(components$var2)
   random <- data.frame(group = components$grp,
@@ -648,7 +679,9 @@
   if (inherits(object, "stanreg") && available("rstanarm")) return(.fw_artifact_stanreg(object))
   if (inherits(object, "gam") && available("mgcv")) return(.fw_artifact_gam(object))
   if (inherits(object, "mlm")) return(NULL)
-  if (inherits(object, "lm")) return(.fw_artifact_lm(object))
+  if (inherits(object, "lm") && class(object)[1] %in% c("lm", "glm", "aov", "negbin")) {
+    return(.fw_artifact_lm(object))
+  }
   if (inherits(object, "polr") && available("MASS")) return(.fw_artifact_polr(object))
   if (inherits(object, "multinom") && available("nnet")) return(.fw_artifact_multinom(object))
   if (inherits(object, "merMod") && available("lme4")) return(.fw_artifact_merMod(object))
@@ -678,6 +711,12 @@
   }
   document <- list(schema = "framework.artifact/v1",
                    source = list(language = "r", class = as.list(class(object))), metrics = list())
+  results <- .fw_result_tables(object)
+  if (length(results)) {
+    document$kind <- "table"
+    document$tables <- results
+    return(document)
+  }
   anova <- .fw_artifact_anova_tables(object)
   if (!is.null(anova)) {
     document$kind <- "table"
@@ -721,7 +760,8 @@
 
 #' @keywords internal
 .fw_artifact_is_figure <- function(object) {
-  inherits(object, "ggplot") || inherits(object, "recordedplot") || inherits(object, "trellis") ||
+  inherits(object, c("grob", "ggmatrix", "pheatmap", "gforge_forestplot", "ggsurvplot", "histogram", "density")) ||
+    inherits(object, "ggplot") || inherits(object, "recordedplot") || inherits(object, "trellis") ||
     inherits(object, "htmlwidget") || inherits(object, "vegaspec") || inherits(object, "bayesplot_grid")
 }
 
@@ -729,6 +769,12 @@
 # figure: the plot itself when there is one, else the plots side by side.
 #' @keywords internal
 .fw_artifact_plots <- function(object) {
+  # Printing an animation on a static device can write frames to the
+  # working directory and leave an empty figure in the published bundle.
+  if (inherits(object, "gganim") ||
+      (identical(class(object), "list") && any(vapply(object, inherits, logical(1), "gganim")))) {
+    stop("Render the animation to a file first, then publish that file.", call. = FALSE)
+  }
   if (inherits(object, "brms_conditional_effects")) {
     if (!requireNamespace("brms", quietly = TRUE)) {
       stop("Publishing brms conditional effects requires the brms package.", call. = FALSE)
@@ -785,7 +831,22 @@
 
 #' @keywords internal
 .fw_artifact_draw <- function(object) {
-  if (inherits(object, "recordedplot")) grDevices::replayPlot(object) else print(object)
+  if (inherits(object, "pheatmap")) object <- object$gtable
+  types <- intersect(class(object), c("ggmatrix", "GGally::ggmatrix", "ggsurvplot", "gforge_forestplot"))
+  has_print <- function(type) !is.null(utils::getS3method("print", type, optional = TRUE))
+  if (length(types) && !any(vapply(types, has_print, logical(1)))) {
+    stop("Load the package that created this plot before publishing.", call. = FALSE)
+  }
+  if (inherits(object, "grob")) {
+    grid::grid.draw(object)
+  } else if (inherits(object, c("histogram", "density"))) {
+    # Default base titles can include the full data expression.
+    graphics::plot(object, main = "", xlab = "")
+  } else if (inherits(object, "recordedplot")) {
+    grDevices::replayPlot(object)
+  } else {
+    print(object)
+  }
   invisible(NULL)
 }
 
@@ -841,7 +902,7 @@
       (inherits(object, "vegawidget") && requireNamespace("vegawidget", quietly = TRUE))) {
     spec <- if (inherits(object, "vegaspec")) object else vegawidget::as_vegaspec(object)
     path <- file.path(directory, "figure.vl.json")
-    jsonlite::write_json(unclass(spec), path, auto_unbox = TRUE, null = "null", digits = NA)
+    jsonlite::write_json(unclass(spec), path, auto_unbox = TRUE, null = "null", digits = 17L)
     return(path)
   }
   if (inherits(object, "htmlwidget")) {
@@ -894,4 +955,15 @@
     failed(e)
   })
   path
+}
+
+# The default write.csv conversion rounds doubles to 15 significant digits.
+# Use the round-trip writer and retain fractional seconds on time columns.
+.fw_artifact_csv <- function(frame, path) {
+  for (i in seq_along(frame)) {
+    x <- frame[[i]]
+    if (inherits(x, "POSIXt")) frame[[i]] <- format(x, "%Y-%m-%dT%H:%M:%OS6Z", tz = "UTC")
+    if (is.complex(x)) frame[[i]] <- as.character(x)
+  }
+  readr::write_csv(frame, path, quote = "all")
 }

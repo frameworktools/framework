@@ -26,6 +26,9 @@ directories:
 ```
 
 The `FW_CACHE_DIR` environment variable overrides `directories.cache`.
+Cache keys may include subfolders, such as `"models/fit"`. To save outside
+the cache folder, pass an explicit `file` path. A key containing a `..` path
+component is rejected.
 
 ## Evaluating with cache_remember()
 
@@ -83,6 +86,11 @@ cached <- cache_get("processed_results")
 ```
 
 `cache_get()` returns `NULL` when an entry is missing, expired, or fails SHA-256 verification on disk (emitting a warning if the file was modified).
+
+An expired entry stays in the registry so the next computation can reuse
+its dependencies. To discard those dependencies too, call `cache_forget()`.
+`cache_forget()` and `cache_flush()` leave modified, locked, and
+unregistered files on disk.
 
 Inspect and clear entries with `cache_list()`, `cache_forget()`, and `cache_flush()`:
 

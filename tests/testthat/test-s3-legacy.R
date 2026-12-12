@@ -2,7 +2,7 @@ test_that("legacy s3 block resolves default connection", {
   skip_on_cran()
   skip_if_not_installed("aws.s3")
 
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old <- getwd()
   setwd(tmp)
   on.exit(setwd(old), add = TRUE)

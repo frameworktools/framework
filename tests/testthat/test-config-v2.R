@@ -19,7 +19,7 @@
 # ==============================================================================
 
 test_that("flat config without environment sections works", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -43,7 +43,7 @@ debug: true
 
 
 test_that("environment sections merge correctly (production inherits default)", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -79,7 +79,7 @@ production:
 
 
 test_that("deep nested environment inheritance works", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -113,7 +113,7 @@ production:
 
 
 test_that("config with only production environment errors without default", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -134,7 +134,7 @@ test_that("config with only production environment errors without default", {
 
 
 test_that("unknown environment falls back to default with warning", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -160,7 +160,7 @@ production:
 
 
 test_that("R_CONFIG_ACTIVE environment variable sets active environment", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -192,7 +192,7 @@ production:
 # ==============================================================================
 
 test_that("split file reference loads and merges correctly", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -227,7 +227,7 @@ test_that("split file reference loads and merges correctly", {
 
 
 test_that("split file with flat structure (no environment sections) works", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -259,7 +259,7 @@ test_that("split file with flat structure (no environment sections) works", {
 
 
 test_that("split file with environment sections merges correctly", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -301,7 +301,7 @@ production:
 
 
 test_that("missing split file errors with clear message", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -321,7 +321,7 @@ test_that("missing split file errors with clear message", {
 
 
 test_that("split file with invalid YAML errors clearly", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -351,7 +351,7 @@ test_that("split file with invalid YAML errors clearly", {
 
 
 test_that("circular split file reference errors gracefully", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -387,7 +387,7 @@ test_that("circular split file reference errors gracefully", {
 
 
 test_that("nested split file references work (A -> B -> C)", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -433,7 +433,7 @@ test_that("nested split file references work (A -> B -> C)", {
 # ==============================================================================
 
 test_that("main file wins conflict with split file (top-level key)", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -470,7 +470,7 @@ test_that("main file wins conflict with split file (top-level key)", {
 
 
 test_that("multiple split files with conflicting keys (first wins)", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -513,7 +513,7 @@ test_that("multiple split files with conflicting keys (first wins)", {
 # ==============================================================================
 
 test_that("!expr evaluates environment variables", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -537,7 +537,7 @@ test_that("!expr evaluates environment variables", {
 
 
 test_that("!expr with default value works", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -559,7 +559,7 @@ test_that("!expr with default value works", {
 
 
 test_that("!expr works in split files", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -593,7 +593,7 @@ test_that("!expr works in split files", {
 
 
 test_that("!expr with invalid expression errors clearly", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -613,7 +613,7 @@ test_that("!expr with invalid expression errors clearly", {
 
 
 test_that("env() syntax evaluates environment variables", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -637,7 +637,7 @@ test_that("env() syntax evaluates environment variables", {
 
 
 test_that("env() syntax with default value works", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -659,7 +659,7 @@ test_that("env() syntax with default value works", {
 
 
 test_that("env() syntax works in split files", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit({
@@ -697,7 +697,7 @@ test_that("env() syntax works in split files", {
 # ==============================================================================
 
 test_that("NULL values handled correctly", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -718,7 +718,7 @@ test_that("NULL values handled correctly", {
 
 
 test_that("empty sections don't error", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -739,7 +739,7 @@ test_that("empty sections don't error", {
 
 
 test_that("arrays replace not merge in environment inheritance", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -771,7 +771,7 @@ production:
 # ==============================================================================
 
 test_that("missing config file errors clearly", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -784,7 +784,7 @@ test_that("missing config file errors clearly", {
 
 
 test_that("invalid YAML in main config errors clearly", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))
@@ -808,7 +808,7 @@ test_that("invalid YAML in main config errors clearly", {
 # ==============================================================================
 
 test_that("existing config.yml files still work", {
-  tmp <- tempdir()
+  tmp <- withr::local_tempdir()
   old_wd <- getwd()
   setwd(tmp)
   on.exit(setwd(old_wd))

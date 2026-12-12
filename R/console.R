@@ -3,33 +3,21 @@
 #' @return List containing status (boolean), console_output (character vector), and result (return value or error)
 #' @export
 capture_output <- function(expr) {
-  # Initialize output vector
+  # Message sinks do not stack. Restore the caller's connection explicitly,
+  # including when a nested capture fails or the expression is interrupted.
+  previous <- getConnection(sink.number(type = "message"))
+  depth <- sink.number()
   output <- character()
-
-  # Create a connection to capture output
   con <- textConnection("output", "w", local = TRUE)
-  sink(con, type = "output")
-  sink(con, type = "message")
+  result <- tryCatch({
+    sink(con, type = "output")
+    sink(con, type = "message")
+    tryCatch(eval(expr), error = identity)
+  }, finally = {
+    sink(previous, type = "message")
+    while (sink.number() > depth) sink(type = "output")
+    close(con)
+  })
 
-  # Try to evaluate the expression
-  result <- tryCatch(
-    {
-      eval(expr) # Return value will be the result
-    },
-    error = function(e) {
-      e # Error will be the result
-    }
-  )
-
-  # Restore output
-  sink(type = "message")
-  sink(type = "output")
-  close(con)
-
-  # Return status, console output, and result
-  list(
-    status = !inherits(result, "error"),
-    console_output = output,
-    result = result
-  )
+  list(status = !inherits(result, "error"), console_output = output, result = result)
 }

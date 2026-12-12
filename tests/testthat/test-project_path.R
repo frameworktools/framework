@@ -34,3 +34,16 @@ test_that("project_path() outside a project is an error", {
 
   expect_error(project_path("x.csv"), "No Framework project found at or above", fixed = TRUE)
 })
+
+test_that("deeply nested notebooks find settings.yaml and respect file precedence", {
+  root <- withr::local_tempdir()
+  nested <- file.path(root, paste(rep("sub", 12), collapse = "/"))
+  dir.create(nested, recursive = TRUE)
+  withr::local_dir(nested)
+  writeLines("project_name: yaml", file.path(root, "settings.yaml"))
+  writeLines("project_name: legacy", file.path(root, "config.yml"))
+  expect_equal(project_path(), normalizePath(root, winslash = "/"))
+  expect_equal(settings_read()$project_name, "yaml")
+  writeLines("project_name: preferred", file.path(root, "settings.yml"))
+  expect_equal(settings_read()$project_name, "preferred")
+})

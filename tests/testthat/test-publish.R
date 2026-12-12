@@ -285,7 +285,7 @@ test_that("publish validates source exists", {
       )
     )
   )
-  yaml::write_yaml(config, "config.yml")
+  yaml::write_yaml(config, "settings.yml")
 
   expect_error(
     publish("nonexistent_file.txt"),
@@ -330,40 +330,54 @@ test_that("publish_data handles data frames", {
   config <- list(
     default = list(
       connections = list(
-        my_s3 = list(
-          driver = "s3",
+        storage_buckets = list(my_s3 = list(
           bucket = "test-bucket",
           region = "us-east-1",
           default = TRUE
-        )
+        ))
       )
     )
   )
-  yaml::write_yaml(config, "config.yml")
+  yaml::write_yaml(config, "settings.yml")
 
-  # This will fail at S3 upload (no real credentials), but we're testing
-  # that data frame handling works up to that point
-  withr::local_envvar(
-    AWS_ACCESS_KEY_ID = "test",
-    AWS_SECRET_ACCESS_KEY = "test"
-  )
-
+  withr::local_envvar(AWS_ACCESS_KEY_ID = "test", AWS_SECRET_ACCESS_KEY = "test")
   df <- data.frame(x = 1:3, y = letters[1:3])
-
-  # Should fail at S3 upload, not at data frame handling
-expect_error(
-    publish_data(df, "test.csv"),
-    "S3|upload|403|Access Denied|Forbidden|InvalidAccessKeyId"
+  local_mocked_bindings(
+    .fw_project_token = function(...) NULL,
+    .s3_upload_file = function(source, dest, config) {
+      expect_equal(utils::read.csv(source, stringsAsFactors = FALSE), df)
+      expect_identical(dest, "test.csv")
+      expect_identical(config$bucket, "test-bucket")
+      "https://example.org/test.csv"
+    }
   )
+  expect_identical(suppressMessages(publish_data(df, "test.csv")), "https://example.org/test.csv")
 })
 
 
-# Integration tests - only run if S3_TEST_BUCKET is set
+# An explicit external bucket remains opt-in. Otherwise use the same
+# disposable service as the other integration tests.
 test_that("S3 integration tests", {
-  skip_if(
-    Sys.getenv("S3_TEST_BUCKET") == "",
-    "S3_TEST_BUCKET not set - skipping integration tests"
-  )
+  skip_on_cran()
+  skip_if_not_installed("aws.s3")
+  profile <- list(bucket = Sys.getenv("S3_TEST_BUCKET"),
+                  region = Sys.getenv("S3_TEST_REGION", "us-east-1"),
+                  prefix = basename(tempfile("framework-test-")), default = TRUE)
+  if (!nzchar(profile$bucket)) {
+    server <- skip_if_no_test_server("s3")
+    profile$bucket <- "framework-it"
+    profile$endpoint <- server$endpoint
+    profile$access_key <- server$access_key
+    profile$secret_key <- server$secret_key
+    withr::local_envvar(AWS_ACCESS_KEY_ID = server$access_key, AWS_SECRET_ACCESS_KEY = server$secret_key)
+    endpoint <- sub("^https?://", "", server$endpoint)
+    https <- startsWith(server$endpoint, "https://")
+    if (!isTRUE(suppressMessages(suppressWarnings(
+      aws.s3::bucket_exists(profile$bucket, base_url = endpoint, region = "", use_https = https)
+    )))) {
+      aws.s3::put_bucket(profile$bucket, base_url = endpoint, region = "", use_https = https)
+    }
+  }
 
   test_dir <- create_test_dir()
   old_wd <- getwd()
@@ -378,20 +392,13 @@ test_that("S3 integration tests", {
   config <- list(
     default = list(
       connections = list(
-        test_s3 = list(
-          driver = "s3",
-          bucket = Sys.getenv("S3_TEST_BUCKET"),
-          region = Sys.getenv("S3_TEST_REGION", "us-east-1"),
-          prefix = paste0("framework-test-", format(Sys.time(), "%Y%m%d%H%M%S")),
-          default = TRUE
-        )
+        storage_buckets = list(test_s3 = profile)
       )
     )
   )
-  yaml::write_yaml(config, "config.yml")
+  yaml::write_yaml(config, "settings.yml")
 
-  # Test s3_test()
-  expect_true(s3_test())
+  expect_true(storage_test())
 
   # Test publish() with a simple file
   writeLines("Hello, World!", "test.txt")

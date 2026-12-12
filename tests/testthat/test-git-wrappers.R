@@ -161,3 +161,14 @@ test_that("git_push() pushes the current branch and sets its upstream", {
   suppressMessages(git_commit("second", all = TRUE))
   expect_true(suppressMessages(git_push()))
 })
+
+test_that("git_pull brings a commit from a local remote into a fresh repository", {
+  source <- local_repo()
+  writeLines("example", "example.txt")
+  suppressMessages(git_add("example.txt"))
+  suppressMessages(git_commit("Example"))
+  local_repo()
+  remote <- file.path("..", basename(source))
+  expect_true(suppressMessages(git_pull(remote, "main")))
+  expect_identical(readLines("example.txt"), "example")
+})

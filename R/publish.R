@@ -6,7 +6,8 @@
   "polr, multinom, lme4, coxph, survreg, fixest, mgcv gam, brms, or rstanarm model; a ggplot,",
   "patchwork, list of ggplots, brms conditional_effects(), bayesplot plot, recorded base plot,",
   "lattice plot, or htmlwidget such as plotly; a gt, gtsummary, or flextable table; or a dagitty",
-  "or ggdag DAG."
+  "or ggdag DAG. Supported survival, inference, machine learning and forecast results,",
+  "named model comparisons, grid graphics and formatted tables are listed in ?publish."
 )
 
 # Export supported objects locally. Models publish a summary, without observations
@@ -15,7 +16,10 @@
 # and JSON for other models and tests. Figures are the same for both.
 #' @keywords internal
 .fw_artifact_file <- function(object, directory, cloud = FALSE) {
-  object <- .fw_artifact_plots(object)
+  object <- .fw_artifact_plots(.fw_display_source(object))
+  if (inherits(object, c("framework_html_table", "tinytable", "huxtable"))) {
+    return(.fw_html_table(object, directory))
+  }
   if (.fw_artifact_is_figure(object)) {
     return(.fw_artifact_figure(object, directory, .fw_artifact_accepts))
   }
@@ -40,7 +44,7 @@
     frame <- .fw_artifact_frame(object)
     if (!is.null(frame)) {
       path <- file.path(directory, "table.csv")
-      utils::write.csv(frame, path, row.names = FALSE)
+      .fw_artifact_csv(frame, path)
       return(path)
     }
     if (class(object)[1] %in% c("lm", "glm")) {
@@ -64,7 +68,7 @@
   document <- .fw_artifact_structured(object)
   if (is.null(document)) stop(.fw_artifact_accepts, call. = FALSE)
   path <- file.path(directory, paste0(document$kind, ".json"))
-  jsonlite::write_json(document, path, auto_unbox = TRUE, null = "null", na = "null", digits = NA)
+  jsonlite::write_json(document, path, auto_unbox = TRUE, null = "null", na = "null", digits = 17L)
   path
 }
 
@@ -333,7 +337,8 @@ NULL
 #'     errors and 95% Wald intervals, fit statistics, and a description of
 #'     the model. Mixed models add random effects and gam models add smooth
 #'     terms. Models never carry observations, residuals, fitted values, or
-#'     the model object itself.
+#'     the model object itself. Grouping terms report their labels and
+#'     counts. Fixed-effect terms retain their category names.
 #'   * brms models and rstanarm models from `stan_glm()`, `stan_glm.nb()`,
 #'     `stan_lm()`, `stan_aov()`, `stan_glmer()`, `stan_lmer()`, and
 #'     `stan_glmer.nb()` become posterior summaries: the posterior mean and
@@ -341,8 +346,27 @@ NULL
 #'     for each parameter. Logit and log-link count models add odds or rate
 #'     ratios summarized over the exponentiated draws. Group-level SDs and
 #'     correlations, priors, and sampler diagnostics are included. LOO and
-#'     WAIC appear only when the fit already stores them. The draws are never
-#'     published.
+#'     WAIC appear only when the fit already stores them. Sharing the fit
+#'     excludes its draws.
+#'   * Survival curves (`survfit` and `cuminc`) retain the fitted time
+#'     points, group labels, and estimates. `survdiff` and `cox.zph` become
+#'     test tables. Passing a `Surv` response, posterior draws data frame,
+#'     or MCMC chain matrix directly publishes its individual values.
+#'   * Model summaries, named lists of supported fits, `fixest_multi`,
+#'     `emmGrid`, `TukeyHSD`, pooled estimates, and bootstrap standard errors
+#'     become result tables. Specialized regression tables include `rlm`,
+#'     `rq`, `lm_robust`, `mlm`, `nls`, `clm`, `gls`, `lme`, `glmmTMB`, GEE,
+#'     survey GLMs, panel, beta, zero-inflated, and meta-analysis fits.
+#'   * Trees, random forests, XGBoost, SVM, glmnet, supported parsnip and
+#'     workflow fits, ROC, confusion matrices, PCA, and clustering become
+#'     selected model statistics, importance, or loadings. Forecasts include
+#'     future values and intervals. Sharing `ts`, `xts`, or `zoo` directly
+#'     shares the indexed data.
+#'   * Grid grobs, ggplot gtables, GGally matrices, pheatmap, forestplot,
+#'     ggsurvplot, base histograms, and densities use static graphics.
+#'     Load the package that created a restored object before publishing it.
+#'   * [show_table()] shares its formatted cells. HTML kable, table1,
+#'     tinytable, and huxtable results share rendered HTML.
 #'   * ggplot and patchwork plots, bayesplot plots, base graphics saved with `recordPlot()`,
 #'     and lattice plots become an SVG figure (7 by 5 inches, transparent
 #'     background; see `background`) when svglite is installed, otherwise a
@@ -458,8 +482,8 @@ NULL
 #'   the rows it shows. Use this rather than `publish(head(df))`, which
 #'   publishes a 6-row table, or `publish(glimpse(df))`, which publishes the
 #'   whole data frame. A slice or a profile is still asked about in a
-#'   project with `security: sensitive: true`: summaries can show values
-#'   such as the most frequent strings. A storage bucket (`to = "bucket"`)
+#'   sensitive project. Profiles include frequent text values, ranges,
+#'   counts, and dates even with `rows = 0`. A storage bucket (`to = "bucket"`)
 #'   takes no `rows`: its plain CSV can't record which rows were sent.
 #'   Default `NULL`: every row.
 #' @param background Figures only. `"transparent"` (the default) saves a
@@ -525,6 +549,7 @@ publish <- function(source, dest = NULL, connection = NULL, overwrite = TRUE,
   # A dagitty graph is a character vector; make it a document before
   # character sources are taken as paths
   if (.fw_dag_is(source)) source <- .fw_dag_document(source)
+  source <- .fw_display_source(source)
   if (is.character(source) && is.null(dim(source))) {
     checkmate::assert_string(source, min.chars = 1)
     if (!file.exists(source)) stop("Source not found: ", source, call. = FALSE)
@@ -959,7 +984,7 @@ publish_data <- function(data,
         }
         arrow::write_parquet(data, temp_file)
       },
-      json = jsonlite::write_json(data, temp_file)
+      json = jsonlite::write_json(data, temp_file, digits = 17L)
     )
 
     source_file <- temp_file
