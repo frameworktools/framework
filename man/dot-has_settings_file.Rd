@@ -13,7 +13,7 @@
 TRUE if either file exists, FALSE otherwise
 }
 \description{
-Checks for settings.yml, or a config.yml with Framework keys (older
+Checks for settings.yml, settings.yaml, or a config.yml with Framework keys (older
 projects).
 }
 \keyword{internal}

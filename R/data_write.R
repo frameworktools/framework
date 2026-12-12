@@ -124,9 +124,6 @@ data_save <- function(data, path, type = NULL, delimiter = "comma", locked = FAL
     # Direct file path mode, relative to the project root (as catalog paths
     # are), so a notebook in notebooks/ writes where a script in the root would
     file_path <- path
-    # framework.db records the path in one form, so "./x/y.csv" and
-    # "x/y.csv" are the same record
-    data_name <- .fw_clean_data_path(path)
 
     # Auto-detect type from extension if not specified
     if (is.null(type)) {
@@ -141,11 +138,13 @@ data_save <- function(data, path, type = NULL, delimiter = "comma", locked = FAL
 
     # Ensure extension matches type
     expected_ext <- paste0(".", type)
-    if (!grepl(paste0(expected_ext, "$"), path, ignore.case = TRUE)) {
+    if (!endsWith(tolower(path), expected_ext)) {
       file_path <- paste0(path, expected_ext)
       message(sprintf("Note: Added .%s extension to path", type))
     }
 
+    # The record identifies the final file, including any added extension.
+    data_name <- .fw_clean_data_path(file_path)
     file_path <- .fw_project_path(file_path)
     dir_path <- dirname(file_path)
     file_name <- basename(file_path)
@@ -483,7 +482,7 @@ data_add <- function(file_path, name = NULL, type = NULL, delimiter = "comma",
 
   # Left out, `locked` keeps a lock the file already has, so registering
   # locked data again doesn't unlock it. Removing a lock takes unlock = TRUE.
-  held <- tryCatch(.fw_locked_data_at(file_path, name = name), error = function(e) NULL)
+  held <- .fw_locked_data_at(file_path, name = name)
   if (!is.null(held) && !unlock) {
     if (lock_given && !locked) {
       stop(.fw_locked_message(
@@ -692,9 +691,15 @@ data_add <- function(file_path, name = NULL, type = NULL, delimiter = "comma",
 # its file exists and is `file_path`, or when its name is `name`, since a
 # save by name repoints the entry. A catalog entry's flag wins over its
 # record, so locked: false in the settings unlocks it.
-# Returns list(name, file, source), source "catalog" or "record".
 #' @keywords internal
 .fw_locked_data_at <- function(file_path, name = NULL) {
+  .fw_data_at(file_path, name, locked_only = TRUE)
+}
+
+# Also look up the delimiter for direct CSV reads. A locked alias always
+# takes priority over an unlocked match for the same file.
+.fw_data_at <- function(file_path, name = NULL, locked_only = FALSE) {
+  match <- NULL
   hit <- function(entry_name, entry_path) {
     if (is.na(entry_path) || !nzchar(entry_path)) return(FALSE)
     file <- .fw_project_path(entry_path)
@@ -705,30 +710,49 @@ data_add <- function(file_path, name = NULL, type = NULL, delimiter = "comma",
   if (is.data.frame(catalog)) {
     cataloged <- catalog$name
     for (i in seq_len(nrow(catalog))) {
-      if (isTRUE(catalog$locked[i]) && hit(catalog$name[i], catalog$path[i])) {
-        return(list(name = catalog$name[i], file = .fw_project_path(catalog$path[i]), source = "catalog"))
+      locked <- isTRUE(catalog$locked[i])
+      if (!locked && (locked_only || !is.null(match))) next
+      if (hit(catalog$name[i], catalog$path[i])) {
+        match <- list(name = catalog$name[i], file = .fw_project_path(catalog$path[i]),
+                      source = "catalog", locked = locked)
+        if (locked) return(match)
       }
     }
   }
-  records <- tryCatch(.fw_locked_records(), error = function(e) NULL)
+  records <- tryCatch(.fw_data_records(), error = function(e) {
+    stop("Could not check data locks in framework.db: ", conditionMessage(e), call. = FALSE)
+  })
   if (is.data.frame(records)) {
     for (i in seq_len(nrow(records))) {
+      locked <- isTRUE(as.logical(records$locked[i]))
+      if (!locked && (locked_only || !is.null(match))) next
       if (records$name[i] %in% cataloged) next
       if (hit(records$name[i], records$path[i])) {
-        return(list(name = records$name[i], file = .fw_project_path(records$path[i]), source = "record"))
+        match <- list(name = records$name[i], file = .fw_project_path(records$path[i]),
+                      source = "record", locked = locked, delimiter = records$delimiter[i])
+        if (locked) return(match)
       }
     }
   }
-  NULL
+  match
 }
 
-# framework.db data records marked locked: name and path
-#' @keywords internal
-.fw_locked_records <- function() {
-  con <- .get_db_connection()
+.fw_data_records <- function() {
+  # Checking for a lock must not initialize a database or change its schema.
+  root <- .find_project_root(getwd()) %||% getwd()
+  path <- file.path(root, "framework.db")
+  if (!file.exists(path)) return(NULL)
+  con <- DBI::dbConnect(RSQLite::SQLite(), path, flags = RSQLite::SQLITE_RO, synchronous = NULL)
   on.exit(DBI::dbDisconnect(con), add = TRUE)
-  rows <- DBI::dbGetQuery(con, "SELECT name, path, locked FROM data")
-  rows[vapply(rows$locked, function(x) isTRUE(as.logical(x)), logical(1)), c("name", "path"), drop = FALSE]
+  DBI::dbExecute(con, "PRAGMA busy_timeout = 30000")
+  if (!DBI::dbExistsTable(con, "data")) return(NULL)
+  fields <- DBI::dbListFields(con, "data")
+  if (!"locked" %in% fields) return(NULL)
+  DBI::dbGetQuery(con, if ("delimiter" %in% fields) {
+    "SELECT name, path, locked, delimiter FROM data"
+  } else {
+    "SELECT name, path, locked, NULL AS delimiter FROM data"
+  })
 }
 
 # Whether two paths name the same file. Case is ignored where the file
@@ -901,41 +925,6 @@ data_add <- function(file_path, name = NULL, type = NULL, delimiter = "comma",
   }
   spec <- tryCatch(data_info(name), error = function(e) NULL)
   if (is.null(spec) || !is.character(spec$path) || !nzchar(spec$path)) NULL else spec
-}
-
-#' Update data with hash in the data table
-#' @param name The data name
-#' @param hash The hash to store
-#' @keywords internal
-.update_data_with_hash <- function(name, hash) {
-  con <- .get_db_connection()
-  on.exit(DBI::dbDisconnect(con), add = TRUE)
-  now <- lubridate::now()
-
-  .fw_db_write(con, {
-    entry_exists <- DBI::dbGetQuery(
-      con,
-      "SELECT 1 FROM data WHERE name = ?",
-      list(name)
-    )
-
-    if (nrow(entry_exists) > 0) {
-      # Update existing entry
-      DBI::dbExecute(
-        con,
-        "UPDATE data SET hash = ?, last_read_at = ?, updated_at = ? WHERE name = ?",
-        list(hash, now, now, name)
-      )
-    } else {
-      # Insert new entry
-      DBI::dbExecute(
-        con,
-        "INSERT INTO data (name, hash, last_read_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-        list(name, hash, now, now, now)
-      )
-    }
-  })
-  invisible(NULL)
 }
 
 # Whether a folder (absolute, or relative to the project root) is a folder

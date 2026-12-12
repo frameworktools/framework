@@ -174,7 +174,7 @@ test_that("data_spec_get retrieves data specification from config", {
   )
   settings_write(config)
 
-  spec <- data_spec_get("inputs.raw.test")
+  expect_warning(spec <- data_spec_get("inputs.raw.test"), "deprecated")
 
   expect_type(spec, "list")
   # Path is normalized to absolute, so check it ends with the expected relative path
@@ -224,7 +224,6 @@ test_that("data_read reads Excel files from config", {
   setwd(test_dir)
 
   # Create an Excel file
-  dir.create("inputs/raw", recursive = TRUE)
   test_data <- data.frame(name = c("Alice", "Bob"), age = c(25, 30))
   writexl::write_xlsx(test_data, "inputs/raw/people.xlsx")
 
@@ -265,7 +264,7 @@ test_that("data_spec_get detects Excel file type", {
   file.create("data/excel/test.xlsx")
 
   # Get spec by direct path
-  spec <- data_spec_get("data/excel/test.xlsx")
+  expect_warning(spec <- data_spec_get("data/excel/test.xlsx"), "deprecated")
 
   expect_equal(spec$type, "excel")
   expect_null(spec$delimiter)
@@ -580,7 +579,7 @@ test_that("data_add can skip config update", {
   expect_equal(nrow(record), 1)
 
   # But config should NOT have the spec
-  spec <- tryCatch(data_spec_get("raw.no_config"), error = function(e) NULL)
+  expect_warning(spec <- tryCatch(data_spec_get("raw.no_config"), error = function(e) NULL), "deprecated")
   expect_null(spec)
 })
 

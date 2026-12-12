@@ -58,7 +58,11 @@
                                        function(bar) all.vars(bar[[3]]))))
   } else {
     spec$contrasts <- object$contrasts
-    if (inherits(object, "gam")) spec$fixed <- object$pterms
+    if (inherits(object, "gam")) {
+      spec$fixed <- object$pterms
+      random <- Filter(function(smooth) inherits(smooth, "random.effect"), object$smooth)
+      spec$group <- unique(unlist(lapply(random, function(smooth) smooth$term)))
+    }
     if (inherits(object, "multinom")) spec$prefixes <- paste0(object$lev, ": ")
   }
   spec$data <- .fw_mv_data(spec$call, spec$env)
@@ -334,6 +338,17 @@
   type <- .fw_mv_type(values)
   entry$type <- type
   entry$label <- label
+  # A grouping term describes the number of groups in the fit. The
+  # individual group members belong to the underlying data.
+  if (identical(role, "group")) {
+    if (is.matrix(values)) {
+      entry$summary <- list(count = nrow(values), missing = sum(!stats::complete.cases(values)))
+      return(entry)
+    }
+    entry$summary <- list(count = length(values), missing = sum(is.na(values)),
+                          distinct = length(unique(values[!is.na(values)])))
+    return(entry)
+  }
   if (identical(type, "categorical")) {
     entry$levels <- as.list(utils::head(.fw_mv_levels(values), .fw_mv_max_levels))
   }
@@ -413,12 +428,13 @@
     if (length(found) > 1L && !name %in% response && is.null(data)) next
     for (variable in found) {
       column <- frame[[name]]
-      add(.fw_mv_variable(variable, role_of(name, variable), values_of(name, variable), label_of(name, variable),
+      role <- role_of(name, variable)
+      add(.fw_mv_variable(variable, role, values_of(name, variable), label_of(name, variable),
                           numeric_fallback = is.numeric(column)))
     }
   }
   for (variable in spec$absorbed) {
-    if (!is.null(data)) add(.fw_mv_variable(variable, "predictor", data[[variable]][rows],
+    if (!is.null(data)) add(.fw_mv_variable(variable, "group", data[[variable]][rows],
                                             .fw_artifact_label(data[[variable]])))
   }
   for (special in c("(weights)", "(offset)")) {

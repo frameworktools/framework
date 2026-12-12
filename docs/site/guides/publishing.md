@@ -62,10 +62,28 @@ publish(fitted_model, to = "cloud", slug = "adjusted-model", password = "reviewe
 - **Tables**: data frames, tibbles, `data.table` objects, matrices, `table()` / `xtabs()` contingency tables, and `anova()` / `summary(aov(...))` tables publish with column profiles (missingness, distinct counts, numeric histograms, or top text values) and preserve `haven`-style `label` attributes. Non-default row names become a `row` column, and `integer64` columns serialize as text so identifiers stay exact.
 - **Hypothesis tests**: `htest` objects (`t.test()`, `chisq.test()`, `wilcox.test()`, `cor.test()`, `prop.test()`, `fisher.test()`, `shapiro.test()`, and others) publish method, statistic, parameters, p-value, estimates, and confidence intervals while omitting `data.name` to avoid leaking expressions.
 - **Models**: `lm`, `glm`, `aov`, `MASS::glm.nb`, `MASS::polr`, `nnet::multinom`, `lme4` (`lmer`, `glmer`), `survival` (`coxph`, `survreg`), `fixest`, and `mgcv::gam` publish coefficients, standard errors, test statistics, p-values, 95% Wald intervals, fit statistics, formulas, family/link metadata, random effects, and smooth terms without uploading raw observations, residuals, or fitted values. Framework Cloud renders coefficient plots and optional odds, rate, hazard, or time ratios.
-- **Bayesian models**: `brms` models and `rstanarm` models from `stan_glm()`, `stan_glm.nb()`, `stan_lm()`, `stan_aov()`, `stan_glmer()`, `stan_lmer()`, and `stan_glmer.nb()` publish posterior means, posterior SDs, 95% equal-tailed credible intervals, R-hat, and bulk and tail ESS. Logit and log-link count models add odds or rate ratios summarized over the exponentiated draws. Group-level SDs and correlations, distributional parameters such as `sigma`, priors, and sampler diagnostics (chains, draws, divergent transitions, maximum tree depth hits) are included, with Bayes R² for models where it is cheap to compute. LOO and WAIC appear only when the fit already stores them, as after `brms::add_criterion()`. The draws are never published.
+- **Bayesian models**: `brms` models and `rstanarm` models from `stan_glm()`, `stan_glm.nb()`, `stan_lm()`, `stan_aov()`, `stan_glmer()`, `stan_lmer()`, and `stan_glmer.nb()` publish posterior means, posterior SDs, 95% equal-tailed credible intervals, R-hat, and bulk and tail ESS. Logit and log-link count models add odds or rate ratios summarized over the exponentiated draws. Group-level SDs and correlations, distributional parameters such as `sigma`, priors, and sampler diagnostics (chains, draws, divergent transitions, maximum tree depth hits) are included, with Bayes R² for models where it is cheap to compute. LOO and WAIC appear only when the fit already stores them, as after `brms::add_criterion()`. Publishing the fitted model omits the draws.
 - **Static plots**: `ggplot2` / `patchwork` objects, `bayesplot` plots (including `pp_check()` and `mcmc_pairs()`), lists of ggplots such as `brms::conditional_effects()` (combined with `patchwork`), `recordPlot()` captures, and `lattice` plots export as 7x5 in SVG when `svglite` is installed (falling back to 300 dpi PNG when `svglite` is absent or the SVG exceeds 5 MB).
 - **Interactive widgets and formatted tables**: `plotly` and other `htmlwidgets` export as self-contained HTML via Pandoc (using Quarto's bundled Pandoc if needed), and `gt`, `gtsummary`, and `flextable` objects export as HTML.
 - **DAGs**: `dagitty` graphs and `ggdag` `tidy_dagitty` objects publish as causal diagrams. See [DAGs](#dags).
+
+### Analysis results
+
+Framework extracts fitted results locally. For example, `publish(fit)` on an `lmer` model sends fixed effects, group counts, variance components, and model summaries. The training frame, residuals, individual fitted values, and subject-specific random effects stay in R.
+
+| Result | Shared contents |
+| --- | --- |
+| Survival analysis | `survfit` sends survival, numbers at risk, events, censoring, and available confidence intervals at the fitted times, including censor-only times. `cuminc` preserves both sides of each step, the variance, and the standard error. `survdiff` and `cox.zph` send test tables. A `ggsurvplot` figure includes its risk table when requested. |
+| Comparisons and inference | Named lists of fits such as `publish(list(unadjusted = fit1, adjusted = fit2))` send labeled coefficient tables. Named comparisons and `fixest_multi` have a ten-table limit. Linear and GLM summaries, marginal means and contrasts from emmeans, Tukey HSD, pooled imputation, MANOVA, repeated-measures ANOVA, and bootstrap summaries also work. |
+| Specialized regression | Robust, quantile, nonlinear, multivariate, ordinal, panel, survey, GEE, beta, and zero-inflated regression, along with nlme, glmmTMB, meta-analysis, and structural equation models, send selected coefficient or fit tables. Matching and weighting results report overall weight counts and effective sample size. |
+| Prediction and exploration | Trees, forests, XGBoost, SVM, glmnet, neural networks, supported parsnip and workflow engines, discriminant analysis, PCA, factor analysis, and clustering send selected statistics. ROC results report AUC and counts. Confusion matrices contain cell counts. |
+| Time series | Forecasts show future estimates and interval bounds. ARIMA, VAR, Holt-Winters, STL, and autocorrelation objects send summaries. Directly publishing a `ts`, `xts`, or `zoo` object shares the indexed observations. |
+| Composed graphics | Grid grobs and layouts, ggplot gtables, GGally plot matrices, pheatmap, forest plots, base histograms, and density results export as static figures. Render animations to a file before publishing. |
+| Formatted tables | `show_table()` sends the formatted cell values. tinytable, modelsummary with tinytable output, huxtable, HTML kable, kableExtra, and table1 share rendered HTML. |
+
+Load the package that created a saved object before publishing it. For unsupported fits, create a summary table with the fields to share. For an `sf` object, render a map or explicitly select a table without geometry. Framework does not fall back to serializing the object.
+
+Framework keeps the labels and categories in each result. Passing a `Surv` response, a posterior draws data frame, or an MCMC chain matrix directly shares its values as a table. Passing the fitted model shares its summary. Figures and widgets include their plotted content, and widgets can embed data. Publish to a local folder first to inspect the generated files.
 
 ### Table slices
 
@@ -78,7 +96,7 @@ publish(penguins, rows = c(last = 5))                # The last 5 rows
 publish(penguins, rows = 0)                          # The column profile alone, with no rows
 ```
 
-Use `rows` in place of `head()` or `glimpse()`. `publish(head(penguins))` publishes a 6-row table, and `publish(glimpse(penguins))` publishes every row, since `glimpse()` returns its input. In a project with `security: sensitive: true`, a slice and a profile are confirmed like any data frame: column profiles can show values such as the most frequent strings.
+Use `rows` in place of `head()` or `glimpse()`. `publish(head(penguins))` publishes a 6-row table, and `publish(glimpse(penguins))` publishes every row, since `glimpse()` returns its input. The profile includes frequent text values, counts, and ranges from the full table even with `rows = 0`. A sensitive project requires confirmation for slices and profiles.
 
 When published to S3 buckets instead of Cloud, tables export as CSV, `lm` and `glm` export as HTML summaries, and other models and tests export as JSON.
 
@@ -388,7 +406,7 @@ publish:
 publish_notebook("presentation.qmd", to = "pages")
 ```
 
-Each publish cleans only the files recorded in `<path>/.framework-site.json` from the previous publish, preserving files such as `CNAME` or `.nojekyll`, and never copies `.qmd`, `.Rmd`, or `.ipynb` sources. Set `visibility: public` on committed folders such as `docs/` so `.gitignore` and `git_security_audit()` treat them as intentional public outputs.
+Pass `overwrite = FALSE` to `publish()` to stop if a site or any destination file already exists. Each publish cleans only the files recorded in `<path>/.framework-site.json` from the previous publish, preserving files such as `CNAME` or `.nojekyll`, and never copies `.qmd`, `.Rmd`, or `.ipynb` sources. Set `visibility: public` on committed folders such as `docs/` so `.gitignore` and `git_security_audit()` treat them as intentional public outputs.
 
 ## S3 configuration
 

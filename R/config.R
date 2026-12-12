@@ -7,7 +7,7 @@
 #' @param key Character. Dot-notation key path (e.g., "notebooks" or
 #'   "directories.notebooks" or "connections.db.host"). If NULL, returns entire settings.
 #' @param default Optional default value if key is not found (default: NULL)
-#' @param settings_file Settings file path (default: checks "settings.yml" then "settings.yml")
+#' @param settings_file Settings file path (default: checks settings.yml, settings.yaml, then a Framework config.yml)
 #'
 #' @return The settings value, or default if not found. In interactive sessions,
 #'   nested structures are pretty-printed and returned invisibly.
@@ -19,7 +19,7 @@
 #'
 #' **File Discovery:**
 #' - Checks `settings.yml` first (Framework's preferred convention)
-#' - Falls back to `settings.yml` if settings.yml not found
+#' - Falls back to `settings.yaml`, then a Framework `config.yml`
 #' - You can override with explicit `settings_file` parameter
 #'
 #' **Output Behavior:**
@@ -57,7 +57,7 @@ settings <- function(key = NULL, default = NULL, settings_file = NULL) {
   }
 
   if (is.null(settings_file)) {
-    stop("No settings file found. Looking for settings.yml or config.yml")
+    stop("No settings file found. Looking for settings.yml, settings.yaml or config.yml")
   }
 
   # Read full settings
@@ -115,7 +115,7 @@ config <- function(key = NULL, default = NULL, config_file = NULL) {
 
 #' Read project settings
 #'
-#' Reads the project settings from settings.yml or config.yml with environment-aware
+#' Reads the project settings from settings.yml, settings.yaml, or config.yml with environment-aware
 #' merging and split file resolution. Auto-discovers the settings file if not specified.
 #'
 #' In a file with environment sections (`default:`, `production:`, ...), only
@@ -125,7 +125,7 @@ config <- function(key = NULL, default = NULL, config_file = NULL) {
 #' `default` counts as an environment. Files without environment sections are
 #' read whole and never warn.
 #'
-#' @param settings_file Path to settings file (default: auto-discover settings.yml or config.yml)
+#' @param settings_file Path to settings file (default: auto-discover settings.yml, settings.yaml, or config.yml)
 #' @param environment Active environment name (default: R_CONFIG_ACTIVE or "default")
 #'
 #' @return The settings as a list
@@ -137,7 +137,7 @@ settings_read <- function(settings_file = NULL, environment = NULL) {
   }
 
   if (is.null(settings_file)) {
-    stop("No settings file found. Looking for settings.yml or config.yml")
+    stop("No settings file found. Looking for settings.yml, settings.yaml or config.yml")
   }
   # Validate arguments
   checkmate::assert_string(settings_file, min.chars = 1)

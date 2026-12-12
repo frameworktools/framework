@@ -186,3 +186,32 @@ test_that("ordinary SQLite connections are not read-only", {
   on.exit(DBI::dbDisconnect(con))
   expect_false(framework:::.fw_connection_read_only(con))
 })
+
+test_that("a nonlocal return does not leave a transaction open", {
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  DBI::dbExecute(con, "CREATE TABLE t (n INTEGER)")
+  leave <- function() db_transaction(con, {
+    DBI::dbExecute(con, "INSERT INTO t VALUES (1)")
+    return("left")
+  })
+  expect_identical(leave(), "left")
+  expect_equal(DBI::dbGetQuery(con, "SELECT count(*) AS n FROM t")$n, 0)
+  expect_true(DBI::dbBegin(con))
+  DBI::dbRollback(con)
+})
+
+test_that("pools follow the current project even when connection names match", {
+  skip_if_not_installed("pool")
+  first <- create_test_project(withr::local_tempdir())
+  second <- create_test_project(withr::local_tempdir())
+  withr::local_dir(first)
+  withr::defer(connection_pool_close("framework", quiet = TRUE))
+  one <- connection_pool("framework")
+  expect_identical(connection_pool("framework"), one)
+  DBI::dbExecute(one, "CREATE TABLE first_project (x INTEGER)")
+  withr::local_dir(second)
+  two <- connection_pool("framework")
+  expect_false(DBI::dbExistsTable(two, "first_project"))
+  expect_false(DBI::dbIsValid(one))
+})

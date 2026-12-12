@@ -92,14 +92,20 @@ data_read <- function(path, delim = NULL, keep_attributes = FALSE, ...) {
   # A file read by path keeps the lock its catalog entry or framework.db
   # record puts on it, and is checked under that name
   record_name <- path
-  held <- if (!is.null(direct)) tryCatch(.fw_locked_data_at(path), error = function(e) NULL)
-  if (!is.null(held)) {
-    record_name <- held$name
-    if (identical(held$source, "catalog")) {
-      entry <- tryCatch(data_info(held$name), error = function(e) NULL)
-      if (!is.null(entry)) spec <- entry
+  if (!is.null(direct)) {
+    metadata <- .fw_data_at(path, locked_only = !spec$type %in% c("csv", "tsv"))
+    if (!is.null(metadata)) {
+      if (identical(metadata$source, "catalog")) {
+        entry <- data_info(metadata$name)
+        if (metadata$locked) spec <- entry else spec$delimiter <- entry$delimiter
+      } else {
+        spec$delimiter <- metadata$delimiter
+      }
+      if (metadata$locked) {
+        record_name <- metadata$name
+        spec$locked <- TRUE
+      }
     }
-    spec$locked <- TRUE
   }
 
   # Check if file exists
@@ -108,7 +114,7 @@ data_read <- function(path, delim = NULL, keep_attributes = FALSE, ...) {
   }
 
   # Hash checks for catalog names and for files read by path that are locked
-  if (is.null(direct) || !is.null(held)) {
+  if (is.null(direct) || isTRUE(spec$locked)) {
     path <- record_name
     # Calculate current file hash
     current_hash <- tryCatch(
@@ -361,7 +367,9 @@ data_read <- function(path, delim = NULL, keep_attributes = FALSE, ...) {
 
   # Strip haven attributes if requested (default behavior)
   if (!keep_attributes && spec$type %in% c("stata", "dta", "spss", "sav", "zsav", "spss_por", "por", "sas", "sas7bdat", "sas7bcat", "sas_xpt", "xpt")) {
-    data <- haven::zap_formats(data)
+    # haven 2.6 moved file and variable formats into a metadata object.
+    zap <- if ("zap_meta" %in% getNamespaceExports("haven")) "zap_meta" else "zap_formats"
+    data <- getExportedValue("haven", zap)(data)
     data <- haven::zap_labels(data)
     data <- haven::zap_label(data)
     data <- as.data.frame(data)
@@ -744,11 +752,25 @@ data_info <- function(path, columns = FALSE) {
     }
   }
 
+  # Direct paths use the same saved delimiter and lock as data_read().
+  file_spec <- function(file) {
+    spec <- create_spec(file)
+    if (!file.exists(file)) return(spec)
+    metadata <- .fw_data_at(file, locked_only = !spec$type %in% c("csv", "tsv"))
+    if (is.null(metadata)) return(spec)
+    if (identical(metadata$source, "catalog")) {
+      return(get_dot_notation_spec(strsplit(metadata$name, ".", fixed = TRUE)[[1]], config))
+    }
+    spec$locked <- metadata$locked
+    if (!is.na(metadata$delimiter)) spec$delimiter <- metadata$delimiter
+    spec
+  }
+
   # Get spec based on path type
   get_spec_by_path_type <- function(path, config) {
     if (.fw_is_absolute_path(path)) {
       # Handle absolute paths directly
-      create_spec(path.expand(path))
+      file_spec(path.expand(path))
     } else if (grepl("[/\\\\]", path)) {
       # A relative path starts at the project root, as data_save() writes it.
       # The working directory is used only when the file is there and not
@@ -759,12 +781,12 @@ data_info <- function(path, columns = FALSE) {
         base <- getwd()
       }
       full_path <- normalizePath(file.path(base, path), winslash = "/", mustWork = FALSE)
-      create_spec(full_path)
+      file_spec(full_path)
     } else {
       spec <- get_dot_notation_spec(strsplit(path, "\\.")[[1]], config)
       # A bare file name such as "iris.csv" that is not a catalog entry
       if (is.null(spec) && file.exists(path) && !dir.exists(path)) {
-        spec <- create_spec(normalizePath(path, winslash = "/", mustWork = TRUE))
+        spec <- file_spec(normalizePath(path, winslash = "/", mustWork = TRUE))
       }
       spec
     }

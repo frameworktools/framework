@@ -69,10 +69,18 @@ test_that("can load haven files using data_read", {
   expect_equal(nrow(df), 5)
 })
 
-test_that("errors on encrypted Stata files", {
-  # We don't actually have an encrypted file, but test the logic path
-  # This would require mocking, so we'll skip for now
-  skip("Encrypted haven files not yet testable")
+test_that("encrypted Stata bytes are rejected until decrypted", {
+  skip_if_not_installed("haven")
+  withr::local_dir(withr::local_tempdir())
+  haven::write_dta(mtcars, "plain.dta")
+  original <- readBin("plain.dta", "raw", n = file.size("plain.dta"))
+  key <- openssl::rand_bytes(32)
+  encrypted <- openssl::aes_cbc_encrypt(original, key)
+  writeBin(as.raw(encrypted), "encrypted.dta")
+  expect_error(data_read("encrypted.dta"), "Failed to load data")
+  restored <- openssl::aes_cbc_decrypt(encrypted, key)
+  writeBin(as.raw(restored), "restored.dta")
+  expect_identical(data_read("restored.dta"), data_read("plain.dta"))
 })
 
 test_that("handles non-existent haven files gracefully", {

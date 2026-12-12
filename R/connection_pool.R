@@ -62,31 +62,6 @@ connection_pool <- function(name,
   # Get pool environment (initialized in .onLoad)
   pools_env <- .framework_env$pools
 
-  # Check if pool already exists
-  if (exists(name, envir = pools_env) && !recreate) {
-    existing_pool <- get(name, envir = pools_env)
-
-    # Verify pool is still valid
-    if (pool::dbIsValid(existing_pool)) {
-      return(existing_pool)
-    } else {
-      # Pool is invalid, close and recreate
-      message(sprintf("Existing pool '%s' is invalid, recreating...", name))
-      tryCatch(pool::poolClose(existing_pool), error = function(e) NULL)
-    }
-  }
-
-  # Close existing pool if recreating
-  if (recreate && exists(name, envir = pools_env)) {
-    tryCatch({
-      old_pool <- get(name, envir = pools_env)
-      pool::poolClose(old_pool)
-      message(sprintf("Closed existing pool: %s", name))
-    }, error = function(e) {
-      warning(sprintf("Failed to close existing pool '%s': %s", name, e$message), call. = FALSE)
-    })
-  }
-
   # Get connection config
   config <- tryCatch(
     settings_read(),
@@ -113,6 +88,18 @@ connection_pool <- function(name,
     conn_config$database <- .fw_project_path(conn_config$database)
   }
 
+  # The same name can point to a different database after a project
+  # switch or settings edit. Never reuse a pool across those boundaries.
+  identity <- digest::digest(list(.find_project_root(getwd()), conn_config), algo = "sha256")
+  if (exists(name, envir = pools_env, inherits = FALSE)) {
+    existing <- pools_env[[name]]
+    if (!recreate && identical(attr(existing, "framework_connection"), identity) &&
+        DBI::dbIsValid(existing)) {
+      return(existing)
+    }
+    connection_pool_close(name, quiet = TRUE)
+  }
+
   # Create pool based on driver
   new_pool <- tryCatch({
     switch(conn_config$driver,
@@ -128,6 +115,7 @@ connection_pool <- function(name,
   })
 
   # Store pool
+  attr(new_pool, "framework_connection") <- identity
   assign(name, new_pool, envir = pools_env)
 
   new_pool
@@ -287,7 +275,7 @@ connection_pool_close_all <- function(quiet = FALSE) {
   checkmate::assert_flag(quiet)
 
   pools_env <- .framework_env$pools
-  pool_names <- ls(envir = pools_env)
+  pool_names <- ls(envir = pools_env, all.names = TRUE)
 
   if (length(pool_names) == 0) {
     if (!quiet) message("No connection pools found")
@@ -322,7 +310,7 @@ connection_pool_close_all <- function(quiet = FALSE) {
 #' @keywords internal
 connection_pool_list <- function() {
   pools_env <- .framework_env$pools
-  pool_names <- ls(envir = pools_env)
+  pool_names <- ls(envir = pools_env, all.names = TRUE)
 
   if (length(pool_names) == 0) {
     return(data.frame(

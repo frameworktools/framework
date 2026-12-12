@@ -28,14 +28,7 @@ test_that("SQLite connections work", {
 test_that("PostgreSQL connections work if available", {
   skip_if_no_driver("RPostgres", "PostgreSQL")
 
-  config <- list(
-    driver = "postgres",
-    host = fw_test_server("postgres")$host,
-    port = fw_test_server("postgres")$port,
-    database = "framework_test",
-    user = "framework",
-    password = fw_test_server("postgres")$password
-  )
+  config <- skip_if_no_test_server("postgres")
 
   conn <- tryCatch(
     .connect_postgres(config),
@@ -62,14 +55,7 @@ test_that("PostgreSQL connections work if available", {
 test_that("MySQL connections work if available", {
   skip_if_no_driver("RMariaDB", "MySQL")
 
-  config <- list(
-    driver = "mysql",
-    host = fw_test_server("mysql")$host,
-    port = fw_test_server("mysql")$port,
-    database = "framework_test",
-    user = "framework",
-    password = fw_test_server("postgres")$password
-  )
+  config <- skip_if_no_test_server("mysql")
 
   conn <- tryCatch(
     .connect_mysql(config),

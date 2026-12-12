@@ -68,7 +68,7 @@ db_transaction <- function(conn, code) {
     DBI::dbBegin(conn)
     NULL
   }, error = function(e) {
-    if (grepl("cannot start a transaction", e$message, ignore.case = TRUE)) {
+    if (grepl("cannot start a transaction within a transaction", e$message, ignore.case = TRUE)) {
       started_transaction <<- FALSE
       return(NULL)
     }
@@ -83,23 +83,20 @@ db_transaction <- function(conn, code) {
     return(force(code))
   }
 
-  # Execute code with rollback on error
+  # Interrupts and return() in the caller's expression bypass error handlers.
+  finished <- FALSE
+  on.exit(if (!finished) DBI::dbRollback(conn), add = TRUE)
   tryCatch({
-    # Force evaluation of code
     result <- force(code)
-
-    # Commit transaction on success
     DBI::dbCommit(conn)
-
+    finished <- TRUE
     result
   }, error = function(e) {
-    # Rollback transaction on error
-    tryCatch({
-      DBI::dbRollback(conn)
-    }, error = function(rollback_error) {
-      warning(sprintf("Failed to rollback transaction: %s", rollback_error$message))
+    finished <<- TRUE
+    tryCatch(DBI::dbRollback(conn), error = function(rollback_error) {
+      stop(sprintf("Transaction failed: %s. Rollback failed: %s", e$message, rollback_error$message),
+           call. = FALSE)
     })
-
     stop(sprintf("Transaction failed and was rolled back: %s", e$message), call. = FALSE)
   })
 }

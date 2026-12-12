@@ -47,19 +47,20 @@
 
 #' Check if settings file exists
 #'
-#' Checks for settings.yml, or a config.yml with Framework keys (older
+#' Checks for settings.yml, settings.yaml, or a config.yml with Framework keys (older
 #' projects).
 #'
 #' @param path Optional path to check in (default: current directory)
 #' @return TRUE if either file exists, FALSE otherwise
 #' @keywords internal
 .has_settings_file <- function(path = ".") {
-  file.exists(file.path(path, "settings.yml")) || .fw_is_framework_config(file.path(path, "config.yml"))
+  any(file.exists(file.path(path, c("settings.yml", "settings.yaml")))) ||
+    .fw_is_framework_config(file.path(path, "config.yml"))
 }
 
 #' Get settings file path
 #'
-#' Returns path to settings.yml (preferred) or a Framework config.yml (backward
+#' Returns path to settings.yml (preferred), settings.yaml, or a Framework config.yml (backward
 #' compatibility). Walks up directory tree to find project root if not found
 #' in current directory.
 #'
@@ -72,8 +73,7 @@
   if (is.null(root)) {
     return(NULL)
   }
-  settings_path <- file.path(root, "settings.yml")
-  if (file.exists(settings_path)) settings_path else file.path(root, "config.yml")
+  .fw_settings_files(root)[1]
 }
 
 #' Find project root by walking up directory tree
@@ -83,10 +83,7 @@
 #' @keywords internal
 .find_project_root <- function(start_dir) {
   current <- normalizePath(start_dir, mustWork = FALSE)
-  max_depth <- 10  # Prevent infinite loops
-  depth <- 0
-
-  while (depth < max_depth) {
+  repeat {
     # Check if settings file exists in current directory
     if (.has_settings_file(current)) {
       return(current)
@@ -99,10 +96,7 @@
       return(NULL)
     }
     current <- parent
-    depth <- depth + 1
   }
-
-  return(NULL)
 }
 
 #' Standardize Working Directory for Framework Projects

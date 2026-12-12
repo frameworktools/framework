@@ -1,48 +1,47 @@
-#' Remove a cache value
-#' @param name The cache name to remove
-#' @param file Optional file path of the cache (default: `cache/{name}.rds`)
-#' @keywords internal
-.remove_cache <- function(name, file = NULL) {
-  # Validate arguments
-  checkmate::assert_string(name, min.chars = 1)
-  checkmate::assert_string(file, min.chars = 1, null.ok = TRUE)
+# Only delete files that still match their cache record. A cache folder can
+# be shared with other projects, and a file may since have become locked data.
+.remove_cache <- function(name = NULL, file = NULL) {
+  root <- .find_project_root(getwd()) %||% getwd()
+  if (!file.exists(file.path(root, "framework.db"))) return(invisible(NULL))
+  con <- .get_db_connection()
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  if (!DBI::dbExistsTable(con, "cache")) return(invisible(NULL))
 
-  # Determine cache file path (FW_CACHE_DIR, then the configured folder)
-  cache_file <- .cache_file_path(name, file)
-
-  if (file.exists(cache_file)) {
-    tryCatch(
-      unlink(cache_file),
-      error = function(e) {
-        warning(sprintf("Failed to remove cache file: %s", e$message))
-      }
-    )
-  }
-
-  # Remove database record
-  con <- tryCatch(
-    .get_db_connection(),
-    error = function(e) {
-      warning(sprintf("Failed to connect to database: %s", e$message))
-      return(NULL)
+  .fw_db_write(con, {
+    rows <- if (is.null(name)) {
+      DBI::dbGetQuery(con, "SELECT * FROM cache")
+    } else {
+      DBI::dbGetQuery(con, "SELECT * FROM cache WHERE name = ?", list(name))
     }
-  )
-
-  if (!is.null(con)) {
-    on.exit(DBI::dbDisconnect(con))
-    tryCatch(
-      DBI::dbExecute(con, "DELETE FROM cache WHERE name = ?", list(name)),
-      error = function(e) {
-        warning(sprintf("Failed to remove cache record: %s", e$message))
+    for (i in seq_len(nrow(rows))) {
+      stored <- rows$file_path[i]
+      path <- if (length(stored) && !is.na(stored) && nzchar(stored)) {
+        .fw_project_path(stored)
+      } else {
+        # Databases created before file_path was added
+        .cache_file_path(rows$name[i], file)
       }
-    )
-  }
-  .fw_depends_forget(name)
+      if (!file.exists(path) || dir.exists(path)) next
+      if (!is.null(file) && !.fw_same_file(path, .fw_project_path(file))) next
+      if (!is.null(.fw_locked_data_at(path))) next
+      hash <- .calculate_file_hash(path)
+      if (isTRUE(hash == rows$hash[i]) && unlink(path, expand = FALSE) != 0L) {
+        stop("Could not remove cache file: ", path, call. = FALSE)
+      }
+    }
+    if (is.null(name)) {
+      DBI::dbExecute(con, "DELETE FROM cache")
+    } else {
+      DBI::dbExecute(con, "DELETE FROM cache WHERE name = ?", list(name))
+    }
+    .fw_depends_forget(con, name)
+  })
 }
 
 #' Remove a cached value
 #' @param name The cache name to remove
-#' @param file Optional file path of the cache (default: `cache/{name}.rds`)
+#' @param file Optional path to match before deleting the file. Defaults to
+#'   the path recorded when the entry was saved.
 #' @return Invisibly returns NULL.
 #' @export
 cache_forget <- function(name, file = NULL) {
@@ -55,52 +54,12 @@ cache_forget <- function(name, file = NULL) {
 }
 
 #' Clear all cached values
+#'
+#' Removes registered entries and their unchanged, unlocked files. Untracked
+#' files in the cache folder are left alone.
 #' @return Invisibly returns NULL.
 #' @export
 cache_flush <- function() {
-  # FW_CACHE_DIR, then the configured folder
-  cache_dir <- .get_cache_dir()
-
-  # Remove all RDS files
-  if (dir.exists(cache_dir)) {
-    tryCatch(
-      unlink(list.files(cache_dir, pattern = "\\.rds$", full.names = TRUE)),
-      error = function(e) {
-        warning(sprintf("Failed to remove cache files: %s", e$message))
-      }
-    )
-  }
-
-  # Clear database records
-  con <- tryCatch(
-    .get_db_connection(),
-    error = function(e) {
-      warning(sprintf("Failed to connect to database: %s", e$message))
-      return(NULL)
-    }
-  )
-
-  if (!is.null(con)) {
-    on.exit(DBI::dbDisconnect(con))
-    # Entries saved with a custom `file =` live outside the cache folder
-    custom <- tryCatch(
-      if ("file_path" %in% DBI::dbListFields(con, "cache")) {
-        DBI::dbGetQuery(con, "SELECT file_path FROM cache WHERE file_path IS NOT NULL")$file_path
-      },
-      error = function(e) NULL
-    )
-    for (path in custom) {
-      path <- .fw_project_path(path)
-      if (grepl("\\.rds$", path, ignore.case = TRUE) && file.exists(path)) unlink(path)
-    }
-    tryCatch(
-      DBI::dbExecute(con, "DELETE FROM cache"),
-      error = function(e) {
-        warning(sprintf("Failed to clear cache records: %s", e$message))
-      }
-    )
-  }
-  .fw_depends_forget()
-
+  .remove_cache()
   invisible(NULL)
 }

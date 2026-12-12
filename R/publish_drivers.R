@@ -113,7 +113,7 @@
   template <- system.file("static-reader", "reader.html", package = "framework")
   if (!nzchar(template)) stop("The packaged static reader is missing.", call. = FALSE)
   html <- paste(readLines(template, warn = FALSE), collapse = "\n")
-  payload <- jsonlite::toJSON(list(manifest = manifest, representation = representation), auto_unbox = TRUE, null = "null", na = "null", digits = NA)
+  payload <- jsonlite::toJSON(list(manifest = manifest, representation = representation), auto_unbox = TRUE, null = "null", na = "null", digits = 17L)
   for (pair in list(c("&", "\\u0026"), c("<", "\\u003c"), c(">", "\\u003e"), c("\u2028", "\\u2028"), c("\u2029", "\\u2029"))) {
     payload <- gsub(pair[1], pair[2], payload, fixed = TRUE)
   }
@@ -147,7 +147,7 @@
     classes <- if (inherits(source, "framework_table_slice")) source$class else class(source)
     frame <- .fw_artifact_frame(source)
     original <- .fw_artifact_file(source, directory, cloud = TRUE)
-    if (!is.null(frame)) utils::write.csv(frame, file.path(directory, "data.csv"), row.names = FALSE)
+    if (!is.null(frame)) .fw_artifact_csv(frame, file.path(directory, "data.csv"))
     name <- basename(original)
   } else {
     .fw_bundle_safe_files(source)
@@ -189,7 +189,7 @@
                    original = substring(original, nchar(directory) + 2L), source = list(language = "r", class = unname(as.list(classes))),
                    created_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
                    generator = paste("framework", utils::packageVersion("framework")))
-  if (!is.null(representation)) jsonlite::write_json(representation, file.path(directory, "representation.json"), auto_unbox = TRUE, null = "null", digits = NA)
+  if (!is.null(representation)) .fw_bundle_copy(original, file.path(directory, "representation.json"))
   # Rendered documents keep their relative asset paths and become the front page.
   if (ext %in% c("html", "htm")) {
     if (original != file.path(directory, "index.html")) .fw_bundle_copy(original, file.path(directory, "index.html"))
@@ -227,17 +227,27 @@
   file.path(root, path)
 }
 
+# Check every component before changing the existing publication. A link in
+# a parent folder redirects writes just as a link at the file itself does.
+.fw_check_destination <- function(paths) {
+  paths <- unique(paths)
+  while (length(paths)) {
+    links <- Sys.readlink(paths)
+    if (any(!is.na(links) & nzchar(links))) {
+      stop("Destination cannot be a symbolic link.", call. = FALSE)
+    }
+    parents <- unique(dirname(paths))
+    if (any(file.exists(parents) & !dir.exists(parents))) {
+      stop("An existing file blocks a published directory.", call. = FALSE)
+    }
+    paths <- setdiff(parents, c(paths, "/tmp", "/var", "/etc"))
+  }
+}
+
 .fw_folder_deliver <- function(bundle, destination, overwrite = TRUE) {
   root <- .fw_folder_path(destination$path)
   slug <- bundle$manifest$slug
-  candidates <- c(root, file.path(root, slug))
-  parent <- dirname(root)
-  while (!identical(parent, dirname(parent))) {
-    if (!parent %in% c("/tmp", "/var", "/etc")) candidates <- c(candidates, parent)
-    parent <- dirname(parent)
-  }
-  links <- Sys.readlink(candidates)
-  if (any(!is.na(links) & nzchar(links))) stop("Destination cannot be a symbolic link.", call. = FALSE)
+  .fw_check_destination(file.path(root, c(slug, "index.html", "index.json")))
   if (file.exists(file.path(root, "index.html")) && !file.exists(file.path(root, "index.json"))) {
     stop("Destination contains an unmanaged index.html.", call. = FALSE)
   }
@@ -250,7 +260,7 @@
     if (dir.exists(lock)) stop("Another publish is using this folder.", call. = FALSE)
     stop("Could not write to the destination folder ", root, ".", call. = FALSE)
   }
-  on.exit(unlink(lock, recursive = TRUE), add = TRUE)
+  on.exit(unlink(lock, recursive = TRUE, expand = FALSE), add = TRUE)
   target <- file.path(root, slug)
   if (dir.exists(target) && !overwrite) stop("Artifact already exists: ", slug, call. = FALSE)
   other_manifests <- file.path(list.dirs(root, recursive = FALSE, full.names = TRUE), "artifact.json")
@@ -265,7 +275,7 @@
   version <- if (is.null(previous)) 1L else as.integer(previous$version %||% 1L) + 1L
   staging <- tempfile(".framework-", tmpdir = root)
   dir.create(staging)
-  on.exit(unlink(staging, recursive = TRUE), add = TRUE)
+  on.exit(unlink(staging, recursive = TRUE, expand = FALSE), add = TRUE)
   .fw_bundle_copy(list.files(bundle$path, full.names = TRUE, all.files = TRUE, no.. = TRUE), staging, recursive = TRUE)
   if (!is.null(previous)) {
     archive <- file.path(staging, "v")
@@ -286,7 +296,7 @@
     if (dir.exists(backup)) file.rename(backup, target)
     stop("Could not replace the published artifact.", call. = FALSE)
   }
-  unlink(backup, recursive = TRUE)
+  unlink(backup, recursive = TRUE, expand = FALSE)
   .fw_site_index(root)
   url <- if (!is.null(destination$url)) paste0(sub("/+$", "", destination$url), "/", slug, "/") else NULL
   list(driver = "folder", url = url, version = version,
@@ -305,10 +315,9 @@
 # once. Versions count per slug: publishing another slug there starts at 1
 # and says which slug it replaced. framework-py's folder_deliver_root()
 # follows the same rules.
-.fw_folder_deliver_root <- function(bundle, destination) {
+.fw_folder_deliver_root <- function(bundle, destination, overwrite = TRUE) {
   root <- .fw_folder_path(destination$path)
-  link <- Sys.readlink(root)
-  if (!is.na(link) && nzchar(link)) stop("Destination cannot be a symbolic link.", call. = FALSE)
+  .fw_check_destination(file.path(root, .fw_site_record))
   dir.create(root, recursive = TRUE, showWarnings = FALSE)
   if (!dir.exists(root)) stop("Could not create the destination folder ", root, ".", call. = FALSE)
   lock <- file.path(root, ".framework-publish.lock")
@@ -316,48 +325,65 @@
     if (dir.exists(lock)) stop("Another publish is using this folder.", call. = FALSE)
     stop("Could not write to the destination folder ", root, ".", call. = FALSE)
   }
-  on.exit(unlink(lock, recursive = TRUE), add = TRUE)
+  on.exit(unlink(lock, recursive = TRUE, expand = FALSE), add = TRUE)
 
   record_path <- file.path(root, .fw_site_record)
   previous <- if (file.exists(record_path)) {
     tryCatch(jsonlite::read_json(record_path, simplifyVector = FALSE), error = function(e) NULL)
   }
-  if (!is.list(previous) || is.null(names(previous))) previous <- list()
+  if (file.exists(record_path) && (!is.list(previous) || !identical(previous$schema, "framework.site/v1"))) {
+    stop("Invalid site record: ", record_path, call. = FALSE)
+  }
 
   manifest <- bundle$manifest
   files <- sort(list.files(bundle$path, recursive = TRUE, all.files = TRUE, no.. = TRUE))
-  files <- files[basename(files) != "artifact.json"]
+  files <- files[basename(files) != "artifact.json" &
+                   !tolower(tools::file_ext(files)) %in% c("qmd", "ipynb", "rmd")]
   original <- manifest$original
   index <- file.path(bundle$path, "index.html")
   if (is.character(original) && length(original) == 1L && original %in% files && !grepl("/", original) &&
       original != "index.html") {
     ext <- tolower(tools::file_ext(original))
-    source_copy <- ext %in% c("qmd", "ipynb", "rmd") ||
-      (ext %in% c("html", "htm") && file.exists(index) && .fw_same_bytes(file.path(bundle$path, original), index))
-    if (source_copy) files <- setdiff(files, original)
+    if (ext %in% c("html", "htm") && file.exists(index) && .fw_same_bytes(file.path(bundle$path, original), index)) {
+      files <- setdiff(files, original)
+    }
   }
 
-  # Remove what the previous publish wrote, and folders that leaves empty
+  if (any(tolower(sub("/.*", "", files)) %in% c(.fw_site_record, ".framework-publish.lock"))) {
+    stop("Published sources contain reserved site paths.", call. = FALSE)
+  }
+  targets <- file.path(root, files)
+  if (!overwrite && (file.exists(record_path) || any(file.exists(targets)))) {
+    stop("Site already exists at ", root, ".", call. = FALSE)
+  }
+
+  # Check both sets before removing anything. An old asset can have been
+  # replaced with a link even if the new publication no longer uses it.
+  previous_files <- unlist(previous$files, use.names = FALSE)
+  if (!is.character(previous_files)) previous_files <- character()
+  previous_files <- previous_files[!is.na(previous_files) & nzchar(previous_files)]
+  previous_files <- previous_files[!grepl("(^|/)\\.\\.(/|$)", chartr("\\", "/", previous_files))]
+  .fw_check_destination(c(targets, file.path(root, previous_files)))
+  if (any(dir.exists(targets))) {
+    stop("A published file would replace an existing directory.", call. = FALSE)
+  }
+
+  # Remove only previously recorded files inside the destination.
   base <- normalizePath(root, winslash = "/", mustWork = TRUE)
-  for (relative in unlist(previous$files)) {
-    if (!is.character(relative) || !nzchar(relative)) next
+  for (relative in previous_files) {
     old <- normalizePath(file.path(root, relative), winslash = "/", mustWork = FALSE)
     if (!startsWith(old, paste0(base, "/")) || !file.exists(old) || dir.exists(old)) next
-    unlink(old)
+    unlink(old, expand = FALSE)
     folder <- dirname(old)
     while (startsWith(folder, paste0(base, "/")) &&
            length(list.files(folder, all.files = TRUE, no.. = TRUE)) == 0L) {
-      unlink(folder, recursive = TRUE)
+      unlink(folder, recursive = TRUE, expand = FALSE)
       folder <- dirname(folder)
     }
   }
 
   for (relative in files) {
     target <- file.path(root, relative)
-    link <- Sys.readlink(target)
-    if (!is.na(link) && nzchar(link)) {
-      stop("The publishing destination has a symbolic link: ", target, call. = FALSE)
-    }
     dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
     if (!file.copy(file.path(bundle$path, relative), target, overwrite = TRUE)) {
       stop("Could not copy all published files.", call. = FALSE)
@@ -439,7 +465,7 @@
   on.exit(unlink(bundle$path, recursive = TRUE), add = TRUE)
   receipt <- switch(destination$driver,
     folder = if (identical(destination$layout, "site-root")) {
-      .fw_folder_deliver_root(bundle, destination)
+      .fw_folder_deliver_root(bundle, destination, overwrite)
     } else {
       .fw_folder_deliver(bundle, destination, overwrite)
     },

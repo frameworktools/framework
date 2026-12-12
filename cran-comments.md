@@ -1,35 +1,30 @@
-# CRAN Comments
+# framework 2.1.11
 
-## Update to 2.0.11
+## Changes since CRAN 2.0.0
 
-This update follows 2.0.0 (published 2026-11-07) sooner than usual because
-2.0.0 has bugs that can lose user data or send a credential to the wrong
-server:
+This release fixes cases where a save or cache refresh could replace locked
+data. It also keeps project credentials scoped to their configured server,
+improves database concurrency, and adds checks for unsafe publishing paths.
+Publishing now builds local summaries for additional statistical models and
+plots. Random-effect variable profiles omit group identifiers.
+NEWS.md lists the intervening releases and the migration details for the
+project skills lock format.
 
-* `data_save()` replaced data the user had locked with `locked = TRUE`. It
-  issued a warning but wrote the new contents. 2.0.11 stops with an error
-  unless the user passes `unlock = TRUE`.
-* A project linked to Framework Cloud could send its access token to a server
-  other than the one that issued it. When the project's `.env` didn't name
-  its server, the token went to the built-in default server. A token that
-  `scaffold()` had loaded from another project's `.env` earlier in the session
-  took priority over the project's own. 2.0.11 sends a project's token only to
-  its own server and stops with an error when the server is unknown.
+Framework Cloud is opt-in. Tests of Cloud calls use mocks. Integration tests
+that require database or object storage servers are skipped on CRAN.
 
-The other changes are smaller fixes to output folders, settings edits, and
-`upgrade()`. They are listed in NEWS.md.
+## Checks
 
-As in 2.0.0, every Framework Cloud feature is opt-in, and the tests mock every
-server call, so they make no network requests.
+* macOS 27.0.1, ARM64, R 4.6.1. R CMD check --as-cran with all suggested
+  packages installed, including the PDF and HTML manuals, returned 0 errors,
+  0 warnings, and 0 notes.
+* Debian, x86-64 under emulation, R 4.6.2 and R-devel r91037. Both passed
+  R CMD check --no-manual with _R_CHECK_FORCE_SUGGESTS_=false.
+* Debian 12, ARM64, R 4.2.2. Source installation and smoke tests for caching,
+  expiry, dependency tracking, locked data, and site-root publishing passed.
+* The local integration suite passed against PostgreSQL, MySQL, MariaDB,
+  SQL Server, and an S3-compatible SeaweedFS server.
 
-## R CMD check results
+## Reverse dependencies
 
-0 errors | 0 warnings | 0 notes
-
-## Test environments
-
-- Local: macOS 27.0.1, R 4.6.1 (`R CMD check --as-cran`)
-
-## Downstream dependencies
-
-There are no downstream dependencies.
+The CRAN package index listed no reverse dependencies on December 12, 2026.

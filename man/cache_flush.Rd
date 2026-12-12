@@ -10,5 +10,6 @@ cache_flush()
 Invisibly returns NULL.
 }
 \description{
-Clear all cached values
+Removes registered entries and their unchanged, unlocked files. Untracked
+files in the cache folder are left alone.
 }

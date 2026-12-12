@@ -65,7 +65,7 @@
 
 #' @keywords internal
 .fw_phiz_json <- function(description) {
-  enc2utf8(as.character(jsonlite::toJSON(description, auto_unbox = TRUE, digits = NA, null = "null",
+  enc2utf8(as.character(jsonlite::toJSON(description, auto_unbox = TRUE, digits = 17L, null = "null",
                                          na = "null", pretty = FALSE)))
 }
 

@@ -9,7 +9,8 @@ cache_forget(name, file = NULL)
 \arguments{
 \item{name}{The cache name to remove}
 
-\item{file}{Optional file path of the cache (default: \verb{cache/\{name\}.rds})}
+\item{file}{Optional path to match before deleting the file. Defaults to
+the path recorded when the entry was saved.}
 }
 \value{
 Invisibly returns NULL.

@@ -915,11 +915,13 @@ duplicate its content in this file.
 
   # Create initial commit with proper message formatting
   # Skip if git identity is missing to avoid hard failures
-  user_name <- git(c("config", "user.name"), stdout = TRUE, stderr = TRUE)
-  user_email <- git(c("config", "user.email"), stdout = TRUE, stderr = TRUE)
-  missing_identity <- identical(attr(user_name, "status"), 1) || identical(attr(user_email, "status"), 1) ||
-    (length(user_name) == 0 || !nzchar(user_name)) ||
-    (length(user_email) == 0 || !nzchar(user_email))
+  # git config returns status 1 for an unset key. system2 warns about
+  # this expected result when capturing output on some R versions.
+  has_identity <- function(key) {
+    value <- suppressWarnings(git(c("config", key), stdout = TRUE, stderr = FALSE))
+    is.null(attr(value, "status")) && length(value) == 1L && nzchar(trimws(value))
+  }
+  missing_identity <- !has_identity("user.name") || !has_identity("user.email")
 
   if (missing_identity) {
     message("  Skipping initial commit (git user.name/user.email not set). Configure git to enable auto-commit.")

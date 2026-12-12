@@ -2,12 +2,6 @@
 # Note: init() was deprecated and removed - use new_project() instead
 
 test_that(".is_initialized returns FALSE for non-initialized directory", {
-  # Skip this test - .is_initialized walks up the directory tree and may find
-
-  # config files from the framework package or other parent directories.
-  # This makes it unreliable in test environments.
-  skip("Test isolation issue - .is_initialized() searches parent directories")
-
   test_dir <- create_test_dir()
   old_wd <- getwd()
   on.exit({

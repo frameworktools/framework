@@ -344,7 +344,7 @@ skills_sync <- function(path, project_path = ".", direction = "auto", dry_run = 
   if (!is.null(resolve) && !resolve %in% c("local", "remote")) stop("Invalid conflict resolution", call. = FALSE)
   root <- normalizePath(project_path, mustWork = TRUE)
   held <- .skill_acquire(root)
-  on.exit(unlink(held, recursive = TRUE))
+  on.exit(unlink(held, recursive = TRUE), add = TRUE)
   state <- .skill_load(root)
   loaded <- state
   # The path as typed may not contain links (checked before any

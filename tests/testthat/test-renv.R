@@ -1,5 +1,5 @@
 test_that("renv_enabled() detects marker file", {
-  test_dir <- tempdir()
+  test_dir <- withr::local_tempdir()
   orig_wd <- getwd()
   setwd(test_dir)
   on.exit(setwd(orig_wd))
@@ -18,7 +18,7 @@ test_that("renv_enabled() detects marker file", {
 })
 
 test_that("renv_enabled() returns FALSE when marker doesn't exist", {
-  test_dir <- tempdir()
+  test_dir <- withr::local_tempdir()
   orig_wd <- getwd()
   setwd(test_dir)
   on.exit(setwd(orig_wd))
@@ -84,7 +84,7 @@ test_that(".parse_package_spec() trims whitespace", {
 })
 
 test_that(".mark_scaffolded() records history on first run", {
-  test_dir <- tempdir()
+  test_dir <- withr::local_tempdir()
   orig_wd <- getwd()
   setwd(test_dir)
   on.exit(setwd(orig_wd))
@@ -108,7 +108,7 @@ test_that(".mark_scaffolded() records history on first run", {
 })
 
 test_that(".mark_scaffolded() updates existing history", {
-  test_dir <- tempdir()
+  test_dir <- withr::local_tempdir()
   orig_wd <- getwd()
   setwd(test_dir)
   on.exit(setwd(orig_wd))
@@ -139,7 +139,7 @@ test_that(".mark_scaffolded() updates existing history", {
 })
 
 test_that("packages_snapshot() requires renv to be enabled", {
-  test_dir <- tempdir()
+  test_dir <- withr::local_tempdir()
   orig_wd <- getwd()
   setwd(test_dir)
   on.exit(setwd(orig_wd))
@@ -155,7 +155,7 @@ test_that("packages_snapshot() requires renv to be enabled", {
 })
 
 test_that("packages_restore() requires renv to be enabled", {
-  test_dir <- tempdir()
+  test_dir <- withr::local_tempdir()
   orig_wd <- getwd()
   setwd(test_dir)
   on.exit(setwd(orig_wd))
@@ -185,7 +185,7 @@ test_that("packages_status() reports installed packages when renv is off", {
 })
 
 test_that("packages_update() requires renv to be enabled", {
-  test_dir <- tempdir()
+  test_dir <- withr::local_tempdir()
   orig_wd <- getwd()
   setwd(test_dir)
   on.exit(setwd(orig_wd))
@@ -201,7 +201,7 @@ test_that("packages_update() requires renv to be enabled", {
 })
 
 test_that(".update_gitignore_for_renv() creates .gitignore if missing", {
-  test_dir <- tempdir()
+  test_dir <- withr::local_tempdir()
   orig_wd <- getwd()
   setwd(test_dir)
   on.exit(setwd(orig_wd))
@@ -219,7 +219,7 @@ test_that(".update_gitignore_for_renv() creates .gitignore if missing", {
 })
 
 test_that(".update_gitignore_for_renv() appends to existing .gitignore", {
-  test_dir <- tempdir()
+  test_dir <- withr::local_tempdir()
   orig_wd <- getwd()
   setwd(test_dir)
   on.exit(setwd(orig_wd))
@@ -238,7 +238,7 @@ test_that(".update_gitignore_for_renv() appends to existing .gitignore", {
 })
 
 test_that(".update_gitignore_for_renv() doesn't duplicate entries", {
-  test_dir <- tempdir()
+  test_dir <- withr::local_tempdir()
   orig_wd <- getwd()
   setwd(test_dir)
   on.exit(setwd(orig_wd))

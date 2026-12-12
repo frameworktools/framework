@@ -873,6 +873,8 @@ git_security_audit <- function(config_file = NULL,
     reason <- if (under(file, private_dirs) ||
                   grepl("(private|secret|confidential)", file, ignore.case = TRUE)) {
       "private folder"
+    } else if (grepl("password|passwd", basename(file), ignore.case = TRUE)) {
+      "sensitive file name"
     } else if (under(file, input_dirs) ||
                any(tolower(strsplit(folder, "/", fixed = TRUE)[[1]]) %in% c("inputs", "input"))) {
       "inputs folder"

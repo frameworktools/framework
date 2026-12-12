@@ -134,11 +134,16 @@ Omitting `ref` on a GitHub package installs the repository's default branch.
 Enable [renv](https://rstudio.github.io/renv/) during project creation or inside an existing project:
 
 ```r
+# Start a new project with renv enabled
 new_project("study", "~/study", tools = "renv")
+
+# Or, from the root of an existing project
 renv_enable()
 ```
 
 `renv_enable()` initializes an isolated project library, installs configured packages, writes `renv.lock`, and creates `.framework_renv_enabled`. `renv_enabled()` checks for that marker, and `renv_disable()` turns `renv` integration off while keeping `renv.lock`.
+
+When an unpublished Framework release is installed from a local source archive, `renv` may report an unknown source during the first snapshot. Place the matching `.tar.gz` file in a directory and set `RENV_PATHS_CELLAR` to that directory before enabling `renv`. Make the archive available to anyone who restores the project.
 
 | Function | Purpose |
 |----------|---------|

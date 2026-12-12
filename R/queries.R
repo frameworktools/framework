@@ -27,7 +27,7 @@ db_query <- function(query, connection_name, ..., read_only = NULL) {
   checkmate::assert_string(connection_name, min.chars = 1)
 
   con <- db_connect(connection_name, read_only = read_only)
-  on.exit(DBI::dbDisconnect(con))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
 
   tryCatch(
     DBI::dbGetQuery(con, query, ...),
@@ -62,7 +62,7 @@ db_execute <- function(query, connection_name, ...) {
   checkmate::assert_string(connection_name, min.chars = 1)
 
   con <- db_connect(connection_name)
-  on.exit(DBI::dbDisconnect(con))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
   .fw_require_writable(con, connection_name, "db_execute()")
 
   tryCatch(

@@ -286,41 +286,30 @@
 
 # Store an entry's dependencies; NULL removes them
 #' @keywords internal
-.fw_depends_record <- function(name, dependencies) {
-  if (is.null(dependencies)) {
-    .fw_depends_forget(name)
-    return(invisible(NULL))
-  }
+.fw_depends_record <- function(con, name, dependencies) {
+  if (is.null(dependencies)) return(.fw_depends_forget(con, name))
+  DBI::dbExecute(con, paste(
+    "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT,",
+    "created_at DATETIME, updated_at DATETIME)"
+  ))
   key <- paste0(.fw_depends_prefix, name)
   value <- .fw_depends_json(dependencies)
   now <- format(lubridate::now())
-  .fw_with_meta(function(con) .fw_db_write(con, {
-    exists <- DBI::dbGetQuery(con, "SELECT 1 FROM meta WHERE key = ?", list(key))
-    if (nrow(exists) > 0) {
-      DBI::dbExecute(con, "UPDATE meta SET value = ?, updated_at = ? WHERE key = ?", list(value, now, key))
-    } else {
-      DBI::dbExecute(
-        con,
-        "INSERT INTO meta (key, value, created_at, updated_at) VALUES (?, ?, ?, ?)",
-        list(key, value, now, now)
-      )
-    }
-  }), create = TRUE)
+  DBI::dbExecute(con, paste(
+    "INSERT INTO meta (key, value, created_at, updated_at) VALUES (?, ?, ?, ?)",
+    "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+  ), list(key, value, now, now))
   invisible(NULL)
 }
 
-# Remove the stored dependencies of one entry, or of every entry
-#' @keywords internal
-.fw_depends_forget <- function(name = NULL) {
-  tryCatch(.fw_with_meta(function(con) {
-    if (is.null(name)) {
-      DBI::dbExecute(con, "DELETE FROM meta WHERE key LIKE ?", list(paste0(.fw_depends_prefix, "%")))
-    } else {
-      DBI::dbExecute(con, "DELETE FROM meta WHERE key = ?", list(paste0(.fw_depends_prefix, name)))
-    }
-  }), error = function(e) {
-    warning(sprintf("Failed to remove cache dependencies: %s", conditionMessage(e)), call. = FALSE)
-  })
+# Update the dependency record in the same transaction as the cache row.
+.fw_depends_forget <- function(con, name = NULL) {
+  if (!DBI::dbExistsTable(con, "meta")) return(invisible(NULL))
+  if (is.null(name)) {
+    DBI::dbExecute(con, "DELETE FROM meta WHERE instr(key, ?) = 1", list(.fw_depends_prefix))
+  } else {
+    DBI::dbExecute(con, "DELETE FROM meta WHERE key = ?", list(paste0(.fw_depends_prefix, name)))
+  }
   invisible(NULL)
 }
 
@@ -339,6 +328,10 @@
     fresh <- tryCatch(.fw_depends_reference(dependency$ref), error = function(e) NULL)
     if (is.null(fresh)) {
       changed <- c(changed, dependency$ref)
+      # If the input returns, even with the old bytes, recompute a result
+      # that was produced in its absence.
+      dependency$hash <- ""
+      current <- c(current, list(dependency))
       next
     }
     current <- c(current, list(fresh))

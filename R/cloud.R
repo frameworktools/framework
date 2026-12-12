@@ -1512,17 +1512,9 @@ data_verify <- function(name) {
 
   config <- settings_read()
 
-  # Catalog names use dot notation but are stored nested (data$inputs$raw$x);
-  # accept a flat key too
-  entry <- config$data[[name]]
-  if (is.null(entry)) {
-    node <- config$data
-    for (part in strsplit(name, ".", fixed = TRUE)[[1]]) {
-      node <- node[[part]]
-      if (is.null(node)) break
-    }
-    entry <- node
-  }
+  # Use the same nested, mixed and shorthand entries as data_read().
+  entry <- .data_catalog_lookup(config$data, strsplit(name, ".", fixed = TRUE)[[1]])
+  if (is.character(entry)) entry <- list(path = entry)
   key <- name
   if (is.null(entry) || is.null(entry$path)) {
     # data_save() to a plain path records its hash under that path, in its
@@ -1814,9 +1806,13 @@ cloud_sync <- function(direction = c("auto", "pull", "push")) {
   }
 
   if (direction == "pull") {
-    if (!is.null(local_doc) && local_changed) {
-      backup <- paste0(paths$document, ".backup-", format(Sys.time(), "%Y%m%d-%H%M%S"))
-      file.copy(paths$document, backup)
+    # Without sync state we cannot tell whether a local mirror was edited.
+    # Preserve it too, even when it contains only YAML comments.
+    if (file.exists(paths$document) && (is.null(state) || is.null(local_doc) || local_changed)) {
+      backup <- tempfile(paste0(basename(paths$document), ".backup-"), tmpdir = dirname(paths$document))
+      if (!isTRUE(file.copy(paths$document, backup))) {
+        stop("Could not back up local settings. The local mirror was left unchanged.", call. = FALSE)
+      }
       message("Local edits backed up to ", backup)
     }
     dir.create(dirname(paths$document), recursive = TRUE, showWarnings = FALSE)

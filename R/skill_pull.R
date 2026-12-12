@@ -9,10 +9,6 @@
 .skill_pull_statuses <- c("added", "restored", "updated", "current", "edited", "replaced", "diverged", "missing",
                           "removed", "unavailable", "failed", "kept", "untracked")
 
-# Mockable console helpers
-.fw_interactive <- function() rlang::is_interactive()
-.fw_readline <- function(prompt) readline(prompt)
-
 .skill_pull_root <- function(project_path) {
   checkmate::assert_string(project_path, min.chars = 1)
   # A mistyped path must not create a new folder full of skills

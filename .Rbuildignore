@@ -78,3 +78,7 @@ inst/templates/\.lintr\.default$
 ^docker$
 ^\.gitattributes$
 ^tests/integration$
+
+# Runtime databases and SQLite sidecars left by local tests
+^tests/testthat/framework\.db(-wal|-shm|-journal)?$
+^framework\.db(-wal|-shm|-journal)?$

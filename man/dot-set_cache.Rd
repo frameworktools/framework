@@ -4,7 +4,7 @@
 \alias{.set_cache}
 \title{Set a cache value}
 \usage{
-.set_cache(name, value, file = NULL, expire_after = NULL)
+.set_cache(name, value, file = NULL, expire_after = NULL, dependencies = NULL)
 }
 \arguments{
 \item{name}{The cache name}
@@ -14,6 +14,8 @@
 \item{file}{Optional file path to store the cache (default: \verb{cache/\{name\}.rds})}
 
 \item{expire_after}{Optional expiration time in hours (default: from config)}
+
+\item{dependencies}{Resolved dependencies or NULL.}
 }
 \description{
 Set a cache value
