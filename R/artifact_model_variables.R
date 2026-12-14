@@ -39,6 +39,12 @@
 .fw_mv_spec <- function(object) {
   if (inherits(object, "fixest")) return(.fw_mv_spec_fixest(object))
   if (inherits(object, "brmsfit")) return(.fw_mv_spec_brms(object))
+  # model.frame() may reconstruct an omitted frame from today's data.
+  # A reconstructed frame can help map terms but cannot establish values.
+  # stan_glmer() inherits from lm but keeps its fitted frame in glmod$fr.
+  stored <- isS4(object) || is.data.frame(object[["model"]]) ||
+    (inherits(object, "stanreg") && is.data.frame(object[["glmod"]][["fr"]]))
+  if (!stored && inherits(object, "lm")) return(NULL)
   frame <- stats::model.frame(object)
   if (!is.data.frame(frame) || !nrow(frame)) return(NULL)
   expected <- if (inherits(object, "coxph")) object$n else
@@ -65,13 +71,16 @@
     }
     if (inherits(object, "multinom")) spec$prefixes <- paste0(object$lev, ": ")
   }
+  spec$reconstructed <- !stored
+  if (inherits(object, c("coxph", "survreg"))) spec$survival_y <- object[["y"]]
   spec$data <- .fw_mv_data(spec$call, spec$env)
   spec
 }
 
 #' @keywords internal
 .fw_mv_spec_fixest <- function(object) {
-  data <- .fw_mv_data(object$call, object$call_env %||% environment(stats::formula(object)))
+  saved <- object[["data"]]
+  data <- saved %||% .fw_mv_data(object$call, object$call_env %||% environment(stats::formula(object)))
   if (is.null(data)) return(NULL)
   rows <- fixest::obs(object)
   used <- data[rows, , drop = FALSE]
@@ -81,7 +90,7 @@
   absorbed <- if (!is.null(object$fml_all$fixef)) all.vars(object$fml_all$fixef) else character()
   list(frame = frame, full = full, fixed = full, contrasts = NULL, group = character(),
        absorbed = intersect(absorbed, names(data)), prefixes = NULL, call = object$call, data = data,
-       fixest = TRUE)
+       fixest = TRUE, reconstructed = is.null(saved), stored_data = !is.null(saved))
 }
 
 # brms keeps the rows it used in fit$data, one column per variable and
@@ -124,7 +133,7 @@
                                      env = environment(formula) %||% globalenv())
   contrasts <- Filter(Negate(is.null), lapply(data, function(column) attr(column, "contrasts", exact = TRUE)))
   list(frame = frame, full = attr(frame, "terms"), fixed = stats::terms(fixed_formula), contrasts = contrasts,
-       group = grouping, prefixes = NULL, call = NULL, data = data, rename = .fw_mv_brms_rename, roles = roles)
+       group = grouping, prefixes = NULL, call = NULL, data = data, stored_data = TRUE, rename = .fw_mv_brms_rename, roles = roles)
 }
 
 # brms's renaming of coefficient names, so frame names match fixef() terms.
@@ -358,6 +367,27 @@
   entry
 }
 
+# Verify a raw variable against its fitted transformation without running
+# user code from the formula. Unknown transformations keep their term map.
+.fw_mv_verified <- function(expr, variable, raw, fitted) {
+  if (!is.call(expr) || !is.numeric(raw) || is.object(raw)) return(NULL)
+  if (identical(expr[[1]], quote(offset)) && length(expr) == 2L) expr <- expr[[2]]
+  if (identical(expr, as.name(variable))) return(if (identical(as.numeric(raw), as.numeric(fitted))) raw)
+  if (!is.call(expr) || length(expr) < 2L) return(NULL)
+  candidate <- NULL
+  if (identical(expr[[1]], quote(I)) && length(expr) == 2L) expr <- expr[[2]]
+  if (!is.call(expr) || length(expr) < 2L || !identical(expr[[2]], as.name(variable))) return(NULL)
+  if (identical(expr[[1]], quote(log)) && length(expr) == 2L) {
+    candidate <- suppressWarnings(log(raw))
+  } else if (identical(expr[[1]], as.name("/")) && length(expr) == 3L &&
+             is.numeric(expr[[3]]) && is.finite(expr[[3]]) && expr[[3]] != 0) {
+    candidate <- raw / expr[[3]]
+  } else if (inherits(fitted, "poly") && !is.null(attr(fitted, "coefs"))) {
+    candidate <- stats::predict(fitted, raw)
+  }
+  if (!is.null(candidate) && identical(as.numeric(candidate), as.numeric(fitted))) raw
+}
+
 # Variables and term mappings for a model, or NULL when the model frame can't be recovered.
 #' @keywords internal
 .fw_artifact_model_variables <- function(object, coefficient_terms) {
@@ -373,6 +403,7 @@
 
   # Each frame column's underlying data variables: `log(x)` and `poly(x, 2)` are x.
   variables_of <- list()
+  formulas <- list()
   for (name in columns) {
     index <- match(name, labels)
     expr <- if (is.na(index)) tryCatch(str2lang(name), error = function(e) NULL) else expressions[[index]]
@@ -380,6 +411,7 @@
     found <- if (is.name(expr)) as.character(expr) else all.vars(expr)
     if (!is.name(expr) && !is.null(data)) found <- intersect(found, names(data))
     variables_of[[name]] <- unique(found)
+    formulas[[name]] <- expr
   }
 
   full <- spec$full
@@ -404,15 +436,27 @@
     "predictor"
   }
   label_of <- function(name, variable) {
-    .fw_artifact_label(frame[[name]]) %||% (if (!is.null(spec$data)) .fw_artifact_label(spec$data[[variable]]))
+    .fw_artifact_label(frame[[name]])
   }
   values_of <- function(name, variable) {
     column <- frame[[name]]
     if (identical(name, variable)) return(column)
     # factor(cyl) is summarized as the model saw it; strata(x) labels its levels, so use x.
     if (.fw_mv_is_categorical(column) && length(variables_of[[name]]) == 1L && !name %in% unrolled) return(column)
-    if (!is.null(data) && variable %in% names(data)) return(data[[variable]][rows])
-    NULL
+    if (is.null(data) || !variable %in% names(data)) return(NULL)
+    raw <- data[[variable]][rows]
+    if (isTRUE(spec$stored_data)) return(raw)
+    if (inherits(column, "Surv") && !is.null(spec$survival_y) &&
+        identical(as.numeric(column), as.numeric(spec$survival_y))) {
+      # A transformed time or status does not identify its raw input.
+      args <- as.list(formulas[[name]])[-1]
+      if (all(vapply(args, is.name, logical(1)))) return(raw)
+    }
+    if (name %in% unrolled) {
+      labels <- as.character(column)
+      if (identical(labels, as.character(raw)) || identical(labels, paste0(variable, "=", raw))) return(raw)
+    }
+    .fw_mv_verified(formulas[[name]], variable, raw, column)
   }
 
   variables <- list()
@@ -443,9 +487,11 @@
     found <- if (is.null(expr)) character() else all.vars(expr)
     if (!is.null(data)) found <- intersect(found, names(data))
     if (length(found) != 1L) next
-    values <- if (is.name(expr)) frame[[special]] else if (!is.null(data)) data[[found]][rows]
+    values <- if (is.name(expr)) frame[[special]] else if (!is.null(data)) {
+      .fw_mv_verified(expr, found, data[[found]][rows], frame[[special]])
+    }
     add(.fw_mv_variable(found, if (identical(special, "(weights)")) "weight" else "offset", values,
-                        if (!is.null(spec$data)) .fw_artifact_label(spec$data[[found]])))
+                        .fw_artifact_label(frame[[special]])))
   }
 
   terms <- tryCatch(.fw_mv_terms(spec, variables_of, coefficient_terms), error = function(e) list())
@@ -464,6 +510,13 @@
     }, logical(1))), logical(1)))
     if (!named) variables[[i]] <- append(variable, list(reference = reference),
                                          after = match("levels", names(variable), nomatch = length(variable) - 1L))
+  }
+  if (isTRUE(spec$reconstructed)) {
+    variables <- lapply(variables, function(entry) {
+      if (identical(entry$role, "response") && !is.null(spec$survival_y) &&
+          inherits(frame[[1]], "Surv") && identical(as.numeric(frame[[1]]), as.numeric(spec$survival_y))) return(entry)
+      entry[intersect(names(entry), c("name", "role", "type"))]
+    })
   }
   list(variables = variables, terms = terms)
 }

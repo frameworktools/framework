@@ -92,8 +92,9 @@ test_that("an unlinked project doesn't use the server of the project scaffold() 
   scope_scaffold_env(a)
   expect_identical(framework:::.fw_cloud_url(project_dir = b), "https://login.example")
   expect_identical(framework:::.skill_server(b), "https://login.example")
-  # Project A's own .env still names its server
-  expect_identical(framework:::.fw_cloud_url(project_dir = a), "https://a.example")
+  # The project keeps its own server. User calls keep the login server.
+  expect_identical(framework:::.fw_project_cloud_url(a), "https://a.example")
+  expect_identical(framework:::.fw_cloud_url(project_dir = a), "https://login.example")
 })
 
 test_that("a project with dotenv_location finds its token and server after scaffold()", {
@@ -310,4 +311,44 @@ test_that("the .env reader trims keys and values and drops inline comments, like
   writeLines("FW_PROJECT_TOKEN = tok", file.path(dir, ".env"))
   expect_false(framework:::.fw_write_project_token(dir, "other", "https://cloud.example"))
   expect_identical(framework:::.fw_project_env_value("FW_PROJECT_TOKEN", dir), "tok")
+})
+
+test_that("user overrides never follow the project server", {
+  parent <- local_scope_env()
+  dir <- scope_project(parent, "project", c("FW_PROJECT_TOKEN=project", "FW_CLOUD_URL=https://project.example"))
+  withr::local_dir(dir)
+  token_file <- withr::local_tempfile()
+  writeLines("file-token", token_file)
+  withr::local_envvar(FW_CLOUD_URL = "https://user.example", FW_CLOUD_TOKEN = "shell-token",
+                      FW_TOKEN_FILE = token_file)
+  seen <- list()
+  local_mocked_bindings(.fw_api = function(path, token, url, ...) {
+    seen <<- list(url, token)
+    list(email = "test")
+  })
+  expect_true(suppressMessages(cloud_status()))
+  expect_identical(seen, list("https://user.example", "shell-token"))
+  expect_identical(.fw_project_cloud_url(), "https://project.example")
+  expect_null(.fw_cloud_token(.fw_project_cloud_url()))
+  withr::local_envvar(FW_CLOUD_TOKEN = NA)
+  expect_true(suppressMessages(cloud_status()))
+  expect_identical(seen, list("https://user.example", "file-token"))
+  expect_null(.fw_cloud_token(.fw_project_cloud_url()))
+  expect_error(cloud_logout("https://project.example"), "FW_TOKEN_FILE")
+  expect_true(file.exists(token_file))
+  withr::local_envvar(FW_CLOUD_URL = NA)
+  .fw_save_cloud_url("https://other.example")
+  expect_null(.fw_cloud_token())
+  withr::local_envvar(FW_CLOUD_TOKEN = "shell-token")
+  expect_null(.fw_cloud_token())
+})
+
+test_that("a file saved by cloud_login stays bound to that server", {
+  local_scope_env()
+  withr::local_envvar(FW_TOKEN_FILE = withr::local_tempfile())
+  suppressMessages(cloud_login("fw_123456789", url = "https://a.example", verify = FALSE, consent = TRUE))
+  expect_identical(.fw_cloud_token(), "fw_123456789")
+  withr::local_envvar(FW_CLOUD_URL = "https://b.example")
+  expect_null(.fw_cloud_token())
+  expect_error(cloud_logout(), "FW_TOKEN_FILE")
 })

@@ -39,7 +39,7 @@ test_that("env_summary() names the environment it summarizes", {
 test_that("cloud_logout() removes the FW_TOKEN_FILE token that cloud_login() wrote", {
   cleanup <- setup_isolated_config(); on.exit(cleanup(), add = TRUE)
   token_file <- file.path(withr::local_tempdir(), "token")
-  withr::local_envvar(FW_TOKEN_FILE = token_file, FW_CLOUD_TOKEN = NA, FW_CLOUD_URL = NA)
+  withr::local_envvar(FW_TOKEN_FILE = token_file, FW_CLOUD_TOKEN = NA, FW_CLOUD_URL = "http://127.0.0.1:18765")
   writeLines("fw_test_token", token_file)
   expect_identical(framework:::.fw_cloud_token(), "fw_test_token")
   expect_message(cloud_logout(url = "http://127.0.0.1:18765"), "Removed")

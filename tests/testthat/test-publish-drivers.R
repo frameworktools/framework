@@ -501,6 +501,38 @@ test_that("a link in a retired asset leaves the previous site intact", {
   expect_true(file.exists(file.path(site, "index.html")))
 })
 
+test_that("directory publishing omits dotenv files but keeps site assets", {
+  site <- withr::local_tempdir()
+  local_site_root(site)
+  dir.create("deck/assets", recursive = TRUE)
+  writeLines("page", "deck/index.html")
+  writeLines("keep", "deck/.nojekyll")
+  writeLines("css", "deck/assets/style.css")
+  writeLines("secret", "deck/.env")
+  writeLines("secret", "deck/assets/.ENV.local")
+  suppressMessages(publish_dir("deck", to = "pages", include_private = TRUE))
+  expect_setequal(list.files(site, recursive = TRUE, all.files = TRUE),
+                  c("index.html", ".nojekyll", "assets/style.css", ".framework-site.json"))
+  expect_identical(readLines("deck/.env"), "secret")
+  expect_identical(readLines("deck/assets/.ENV.local"), "secret")
+})
+
+test_that("dotenv files cannot become bundle originals or enter HTML assets and archives", {
+  site <- withr::local_tempdir()
+  local_publish_settings(site)
+  dir.create("chart_files")
+  writeLines("secret", "chart_files/.env.production")
+  expect_error(publish("chart_files"), "Nothing to publish")
+  writeLines("css", "chart_files/style.css")
+  writeLines("page", "chart.html")
+  publish("chart.html")
+  files <- list.files(file.path(site, "chart"), recursive = TRUE, all.files = TRUE)
+  expect_true(all(c("chart_files/style.css", "v/1/chart_files/style.css") %in% files))
+  expect_false(any(basename(files) == ".env.production"))
+  manifest <- jsonlite::read_json(file.path(site, "chart", "artifact.json"))
+  expect_false("chart_files/.env.production" %in% vapply(manifest$files, function(x) x$path, ""))
+})
+
 test_that("site-root omits notebook sources from rendered directories", {
   site <- withr::local_tempdir()
   local_site_root(site)
@@ -535,4 +567,42 @@ test_that("invalid site metadata cannot authorize removal of unrelated files", {
   writeLines("new", "page.html")
   expect_error(publish("page.html", to = "pages"), "Invalid site record")
   expect_identical(readLines(file.path(site, "CNAME")), "keep")
+})
+
+test_that("private bucket helpers verify before upload and keep tracking private", {
+  local_publish_settings("unused")
+  yaml::write_yaml(list(default = list(publish = list(default = "vault", destinations = list(
+    vault = list(driver = "s3", bucket = "results", visibility = "private"),
+    alias = list(driver = "s3", bucket = "results", private = TRUE)
+  )))), "settings.yml")
+  verified <- uploads <- tracked <- 0L
+  allowed <- FALSE
+  local_mocked_bindings(
+    .resolve_s3_connection = function(name) list(bucket = name),
+    .fw_s3_confirm_private = function(s3) {
+      if (!allowed) stop("unverified")
+      verified <<- verified + 1L
+    },
+    .s3_upload_file = function(file, dest, config) {
+      expect_true(config$private)
+      expect_identical(config$bucket, "results")
+      uploads <<- uploads + 1L
+      expect_equal(uploads, verified)
+      "https://example.org/file"
+    },
+    .fw_track_external = function(bundle, receipt, visibility) {
+      expect_identical(visibility, "private")
+      tracked <<- tracked + 1L
+    }
+  )
+  dir.create("files")
+  writeLines("a", "files/a.txt")
+  df <- data.frame(x = 1)
+  expect_error(publish_data(df, "data.csv"), "unverified")
+  expect_error(publish_dir("files", to = "alias"), "unverified")
+  expect_equal(uploads, 0L)
+  allowed <- TRUE
+  suppressMessages(publish_data(df, "data.csv"))
+  suppressMessages(publish_dir("files", to = "alias"))
+  expect_equal(c(verified, uploads, tracked), rep(2L, 3))
 })

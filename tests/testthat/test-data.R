@@ -1045,3 +1045,52 @@ test_that("data_read prints a catalog description only when print_description_on
     fixed = TRUE
   )
 })
+
+test_that("path saves use catalog delimiters and preserve locks on recreation", {
+  withr::local_dir(create_test_project(withr::local_tempdir()))
+  df <- data.frame(a = 1:2, b = 2:3)
+  for (locked in c(FALSE, TRUE)) {
+    key <- if (locked) "inputs.raw.held" else "inputs.raw.free"
+    path <- if (locked) "inputs/raw/held.csv" else "inputs/raw/free.csv"
+    suppressMessages(data_save(df, key, type = "csv", delimiter = "semicolon", locked = locked))
+    suppressMessages(data_save(df + 1, path, unlock = locked, locked = locked))
+    for (ref in c(key, path)) {
+      expect_equal(as.data.frame(data_read(ref)), df + 1)
+    }
+    expect_error(data_save(df, path, delimiter = "comma", unlock = TRUE), "semicolon")
+    expect_identical(readLines(path), c("a;b", "2;3", "3;4"))
+    for (ref in c(key, path)) {
+      expect_true(file.remove(path))
+      suppressMessages(data_save(df, ref))
+      expect_identical(data_info(key)$locked, locked)
+      expect_equal(as.data.frame(data_read(key)), df)
+    }
+  }
+})
+
+test_that("a save cannot approve an external edit to a locked file", {
+  withr::local_dir(create_test_project(withr::local_tempdir()))
+  for (registered in c(TRUE, FALSE)) {
+    path <- if (registered) "inputs/raw/held.csv" else "inputs/raw/direct.csv"
+    key <- if (registered) "inputs.raw.held" else path
+    suppressMessages(data_save(data.frame(x = 1), key, type = "csv", locked = TRUE))
+    # A CRLF edit differs from the LF bytes data_save() would write.
+    crlf <- charToRaw("x\r\n2\r\n")
+    writeBin(crlf, path)
+    expect_error(data_save(data.frame(x = 2), path), "does not overwrite locked data")
+    expect_identical(readBin(path, "raw", n = length(crlf) + 1L), crlf)
+
+    # Match the proposed bytes on every OS. The trusted hash must still win.
+    readr::write_delim(data.frame(x = 2), path, delim = ",")
+    expect_error(data_read(path), "Hash mismatch")
+    expect_error(data_save(data.frame(x = 2), path), "Hash mismatch")
+    expect_error(data_read(key), "Hash mismatch")
+    if (registered) {
+      suppressMessages(data_add(path, name = key))
+    } else {
+      suppressMessages(data_save(data.frame(x = 2), path, unlock = TRUE, locked = TRUE))
+    }
+    expect_equal(data_read(key)$x, 2)
+    expect_error(data_save(data.frame(x = 3), key), "locked")
+  }
+})

@@ -53,7 +53,10 @@ Tokens are stored per server, and the server you log in to becomes this
 machine's default for \code{\link[=cloud_status]{cloud_status()}}, \code{\link[=cloud_sync]{cloud_sync()}}, and \code{\link[=new]{new()}}. The
 \code{FW_CLOUD_URL} environment variable overrides that default. A project
 with \code{FW_PROJECT_TOKEN} in its \code{.env} uses the \code{FW_CLOUD_URL} there,
-never this default.
+never this default. User calls ignore the project's \code{.env}. When supplying
+\code{FW_CLOUD_TOKEN} or a token file through \code{FW_TOKEN_FILE}, set \code{FW_CLOUD_URL}
+in the same shell. For a file written by \code{cloud_login()}, Framework remembers
+its server until another login replaces that record.
 
 Without a token, \code{cloud_login()} opens the server's approval page in your
 browser. Sign in, or create a free account, and approve this computer; the

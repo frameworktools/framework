@@ -7,12 +7,24 @@
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   if (!DBI::dbExistsTable(con, "cache")) return(invisible(NULL))
 
+  # Move files aside on their own filesystem until SQLite commits.
+  backups <- paths <- character()
+  undo <- function() {
+    moved <- nzchar(backups)
+    if (!any(moved)) return()
+    restored <- file.rename(backups[moved], paths[moved])
+    if (!all(restored)) {
+      stop("Could not restore cache files. Backups remain at: ",
+           paste(backups[moved][!restored], collapse = ", "), call. = FALSE)
+    }
+  }
   .fw_db_write(con, {
     rows <- if (is.null(name)) {
       DBI::dbGetQuery(con, "SELECT * FROM cache")
     } else {
       DBI::dbGetQuery(con, "SELECT * FROM cache WHERE name = ?", list(name))
     }
+    backups <- paths <- character(nrow(rows))
     for (i in seq_len(nrow(rows))) {
       stored <- rows$file_path[i]
       path <- if (length(stored) && !is.na(stored) && nzchar(stored)) {
@@ -25,9 +37,15 @@
       if (!is.null(file) && !.fw_same_file(path, .fw_project_path(file))) next
       if (!is.null(.fw_locked_data_at(path))) next
       hash <- .calculate_file_hash(path)
-      if (isTRUE(hash == rows$hash[i]) && unlink(path, expand = FALSE) != 0L) {
-        stop("Could not remove cache file: ", path, call. = FALSE)
-      }
+      if (!isTRUE(hash == rows$hash[i])) next
+      backup <- tempfile(".fw-removed-", tmpdir = dirname(path))
+      suspendInterrupts({
+        if (!file.rename(path, backup)) {
+          stop("Could not remove cache file: ", path, call. = FALSE)
+        }
+        paths[i] <- path
+        backups[i] <- backup
+      })
     }
     if (is.null(name)) {
       DBI::dbExecute(con, "DELETE FROM cache")
@@ -35,7 +53,11 @@
       DBI::dbExecute(con, "DELETE FROM cache WHERE name = ?", list(name))
     }
     .fw_depends_forget(con, name)
-  })
+  }, undo = undo)
+  if (any(nzchar(backups)) && unlink(backups[nzchar(backups)], expand = FALSE) != 0L) {
+    warning("Some removed cache files could not be cleaned up: ",
+            paste(backups[file.exists(backups)], collapse = ", "), call. = FALSE)
+  }
 }
 
 #' Remove a cached value

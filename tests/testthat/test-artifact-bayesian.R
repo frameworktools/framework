@@ -207,8 +207,10 @@ test_that("rstanarm glm and glmer models publish posterior summaries", {
   expect_identical(bayes_export(counts)$document$model$exponentiate, "Rate ratio")
 
   # stan_lmer() calls stan_glmer() unqualified, so it needs rstanarm attached; this is the same model.
-  mixed <- fit_stan(rstanarm::stan_glmer, Reaction ~ Days + (Days | Subject), data = lme4::sleepstudy,
+  study <- lme4::sleepstudy
+  mixed <- fit_stan(rstanarm::stan_glmer, Reaction ~ Days + (Days | Subject), data = study,
                     family = stats::gaussian())
+  study$Days <- study$Days + 100
   document <- expect_bayesian_model(bayes_export(mixed), "mixed", ratio = FALSE)
   random <- bayes_table(document, "random_effects")
   expect_identical(vapply(random$rows, `[[`, character(1), 2), c("sd(Intercept)", "sd(Days)", "cor(Intercept,Days)"))
@@ -216,6 +218,7 @@ test_that("rstanarm glm and glmer models publish posterior summaries", {
   expect_equal(bayes_cell(random, 1, "estimate"), mean(sqrt(sigma)))
   expect_identical(bayes_terms(bayes_table(document, "distributional")), "sigma")
   expect_identical(vapply(document$variables, `[[`, character(1), "role"), c("response", "predictor", "group"))
+  expect_equal(document$variables[[2]]$summary$mean, mean(lme4::sleepstudy$Days))
 
   binomial <- fit_stan(rstanarm::stan_glmer, cbind(incidence, size - incidence) ~ period + (1 | herd),
                        data = lme4::cbpp, family = stats::binomial(), prior = rstanarm::normal(0, 1))

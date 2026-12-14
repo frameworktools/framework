@@ -307,6 +307,8 @@ NULL
 #' Publish files, directories, and R objects to named Cloud, GitHub, folder,
 #' or S3 destinations. `publish_notebook()` renders Quarto documents.
 #' `publish_data()` retains the low-level bucket export API.
+#' Directory and HTML asset bundles omit `.env` and `.env.*` files at every
+#' level, even with `include_private = TRUE`.
 #'
 #' With no `connection` and no storage bucket in settings.yml, a project set
 #' up from Framework Cloud publishes to its server instead (the
@@ -338,7 +340,10 @@ NULL
 #'     the model. Mixed models add random effects and gam models add smooth
 #'     terms. Models never carry observations, residuals, fitted values, or
 #'     the model object itself. Grouping terms report their labels and
-#'     counts. Fixed-effect terms retain their category names.
+#'     counts. Fixed-effect terms retain their category names. Variable
+#'     summaries are omitted when the fitted data cannot be verified.
+#'     Keep the model frame or use `data.save = TRUE` for fixest to retain
+#'     fit-time data for summaries.
 #'   * brms models and rstanarm models from `stan_glm()`, `stan_glm.nb()`,
 #'     `stan_lm()`, `stan_aov()`, `stan_glmer()`, `stan_lmer()`, and
 #'     `stan_glmer.nb()` become posterior summaries: the posterior mean and
@@ -645,13 +650,7 @@ publish <- function(source, dest = NULL, connection = NULL, overwrite = TRUE,
   .fw_warn_slug_ignored(slug)
   .fw_display_ignored(display, "storage buckets")
 
-  # Resolve S3 connection
-  s3_config <- .resolve_s3_connection(connection)
-  # A private upload needs a bucket S3 confirms is private, and no public ACL
-  if (identical(visibility, "private")) {
-    .fw_s3_confirm_private(s3_config)
-    s3_config$private <- TRUE
-  }
+  s3_config <- .fw_publish_s3_config(connection, visibility)
 
   # Determine destination
   if (is.null(dest)) {
@@ -1021,7 +1020,9 @@ publish_data <- function(data,
     message(sprintf("Publishing %s as %s", dest, slug))
     return(publish(staged, to = route$name, slug = slug, include_private = TRUE))
   }
-  s3_config <- .resolve_s3_connection(route$bucket)
+  visibility <- .fw_publish_visibility(route)
+  .fw_publish_capabilities(route, visibility)
+  s3_config <- .fw_publish_s3_config(route$bucket, visibility)
 
   bundle <- .fw_bundle_build(if (is.data.frame(data)) data else source_file,
                              slug = .fw_data_slug(dest), include_private = TRUE)
@@ -1030,7 +1031,7 @@ publish_data <- function(data,
   url <- .s3_upload_file(source_file, dest, s3_config)
   message(sprintf("Published: %s", url))
 
-  .fw_track_external(bundle, list(driver = "s3", url = url, version_url = NULL, version = 1L))
+  .fw_track_external(bundle, list(driver = "s3", url = url, version_url = NULL, version = 1L), visibility)
   invisible(url)
 }
 
@@ -1144,7 +1145,8 @@ publish_data <- function(data,
 
 #' Publish a directory to S3 or a named destination
 #'
-#' Recursively uploads all files in a directory to S3. Like [publish()], it
+#' Recursively uploads files in a directory, omitting `.env` and `.env.*`
+#' files even with `include_private = TRUE`. Like [publish()], it
 #' follows `to`, then `publish.default` in settings.yml. S3 destinations, an
 #' explicit `connection`, and projects without `publish.default` get a
 #' file-by-file upload under `dest`. Folder, GitHub, and Cloud destinations
@@ -1243,7 +1245,9 @@ publish_dir <- function(dir,
     }
     return(publish(source, to = route$name, slug = slug, include_private = TRUE))
   }
-  s3_config <- .resolve_s3_connection(route$bucket)
+  visibility <- .fw_publish_visibility(route)
+  .fw_publish_capabilities(route, visibility)
+  s3_config <- .fw_publish_s3_config(route$bucket, visibility)
 
   bundle <- .fw_bundle_build(dir, slug = .fw_dir_slug(dest), include_private = include_private)
   on.exit(unlink(bundle$path, recursive = TRUE), add = TRUE)
@@ -1260,7 +1264,7 @@ publish_dir <- function(dir,
   message(sprintf("Published %d files to %s", length(urls), dest))
 
   .fw_track_external(bundle, list(driver = "s3", url = if (length(urls)) urls[[1]] else NULL,
-                                  version_url = NULL, version = 1L))
+                                  version_url = NULL, version = 1L), visibility)
   invisible(urls)
 }
 

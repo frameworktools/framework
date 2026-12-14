@@ -554,3 +554,43 @@ test_that("formatted text and animations cannot be mistaken for files or static 
   expect_error(export_artifact(anim), "Render the animation")
   expect_error(export_artifact(list(anim)), "Render the animation")
 })
+
+test_that("transformed summaries never describe a replacement data frame", {
+  d <- mtcars
+  fit <- stats::lm(mpg ~ log(wt) + I(disp / 100), data = d)
+  before <- export_artifact(fit)$document
+  expect_equal(variable(before, "wt")$summary$mean, mean(d$wt))
+  d$wt <- d$wt + 100
+  attr(d$wt, "label") <- "replacement-only"
+  after <- export_artifact(fit)$document
+  expect_null(variable(after, "wt")$summary)
+  expect_null(variable(after, "wt")$label)
+  expect_equal(variable(after, "disp")$summary$mean, mean(d$disp))
+  expect_identical(after$tables, before$tables)
+  expect_identical(after$terms, before$terms)
+})
+
+test_that("summary export never re-runs an omitted lm frame or a custom transformation", {
+  d <- mtcars
+  called <- 0L
+  transform_wt <- function(x) {
+    called <<- called + 1L
+    x * 10
+  }
+  fit <- stats::lm(mpg ~ transform_wt(wt), d)
+  omitted <- stats::lm(mpg ~ transform_wt(wt), d, model = FALSE)
+  d$wt <- d$wt + 100
+  expect_null(variable(export_artifact(fit)$document, "wt")$summary)
+  expect_null(export_artifact(omitted)$document$variables)
+  expect_equal(called, 2L)
+})
+
+test_that("reconstructed fixest frames omit summaries unless the fit saved the data", {
+  skip_if_not_installed("fixest")
+  d <- mtcars
+  fit <- fixest::feols(mpg ~ wt, d)
+  saved <- fixest::feols(mpg ~ wt, d, data.save = TRUE)
+  d$wt <- d$wt + 100
+  expect_null(variable(export_artifact(fit)$document, "wt")$summary)
+  expect_equal(variable(export_artifact(saved)$document, "wt")$summary$mean, mean(mtcars$wt))
+})

@@ -43,7 +43,8 @@ Character vector. Public URLs of uploaded files (for other
 destinations, the published artifact's URL or location).
 }
 \description{
-Recursively uploads all files in a directory to S3. Like \code{\link[=publish]{publish()}}, it
+Recursively uploads files in a directory, omitting \code{.env} and \verb{.env.*}
+files even with \code{include_private = TRUE}. Like \code{\link[=publish]{publish()}}, it
 follows \code{to}, then \code{publish.default} in settings.yml. S3 destinations, an
 explicit \code{connection}, and projects without \code{publish.default} get a
 file-by-file upload under \code{dest}. Folder, GitHub, and Cloud destinations
