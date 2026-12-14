@@ -1,6 +1,6 @@
 Package: framework
 Type: Package
-Title: Reproducible Data Science Project Management and Workflows
+Title: Structured Workflows for Statistics and Data Science
 Version: 2.2.0
 Authors@R:
     person("Erik", "Westlund", , "erik@framework.pub", role = c("aut", "cre", "cph"))
