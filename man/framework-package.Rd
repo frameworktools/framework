@@ -4,9 +4,9 @@
 \name{framework-package}
 \alias{framework}
 \alias{framework-package}
-\title{framework: Structured Data Science Project Scaffolding}
+\title{framework: Reproducible Data Science Project Management and Workflows}
 \description{
-Project scaffolding and workflow tools for reproducible data science. Manages packages, tracks data integrity, handles database connections, generates notebooks, and publishes to S3-compatible storage. More information at \url{https://r.framework.pub}.
+Provides tools for creating and managing reproducible statistics and data science projects, including standardized project structures, package management, data catalogs, file integrity verification, dependency-aware caching, and database connections. Supports the creation of scripts, notebooks, and presentations, as well as the publication of datasets, tables, figures, statistical models, and reports to local directories, static websites, 'Amazon S3'-compatible storage, and 'Framework Cloud'. Project settings are stored in human-readable configuration files that can be shared across collaborators and programming languages.
 }
 \seealso{
 Useful links:

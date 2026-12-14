@@ -136,6 +136,20 @@
   invisible(root)
 }
 
+# Select files before copying so a dotenv file can never become the
+# bundle's original, a manifest entry or an archived asset. Other dotfiles
+# such as .nojekyll are part of the site.
+.fw_bundle_copy_tree <- function(source, destination) {
+  files <- list.files(source, recursive = TRUE, all.files = TRUE, no.. = TRUE)
+  files <- files[!grepl("(^|/)\\.env(\\.|/|$)", files, ignore.case = TRUE)]
+  if (!length(files)) return(invisible(NULL))
+  targets <- file.path(destination, files)
+  for (parent in unique(dirname(targets))) {
+    dir.create(parent, recursive = TRUE, showWarnings = FALSE)
+  }
+  .fw_bundle_copy(file.path(source, files), targets)
+}
+
 .fw_bundle_build <- function(source, slug = NULL, title = NULL, description = NULL, kind = NULL, self_contained = TRUE, include_private = FALSE) {
   directory <- tempfile("fw_bundle_")
   dir.create(directory)
@@ -155,14 +169,15 @@
     name <- tools::file_path_sans_ext(basename(sub("/+$", "", source)))
     ext <- tolower(tools::file_ext(source))
     if (dir.exists(source)) {
-      .fw_bundle_copy(list.files(source, full.names = TRUE, all.files = TRUE, no.. = TRUE), directory, recursive = TRUE)
+      .fw_bundle_copy_tree(source, directory)
       files <- list.files(directory, recursive = TRUE, all.files = TRUE, no.. = TRUE)
       if (!length(files)) stop("Nothing to publish in source directory.", call. = FALSE)
       original <- file.path(directory, if ("index.html" %in% files) "index.html" else files[1])
     } else if (ext %in% c("qmd", "rmd")) {
       staged <- .fw_github_stage(source, self_contained)
       on.exit(unlink(staged, recursive = TRUE), add = TRUE)
-      .fw_bundle_copy(list.files(staged, full.names = TRUE, all.files = TRUE, no.. = TRUE), directory, recursive = TRUE)
+      .fw_bundle_safe_files(staged)
+      .fw_bundle_copy_tree(staged, directory)
       original <- file.path(directory, "index.html")
     } else {
       if (basename(source) %in% c("artifact.json", "representation.json")) stop("Source uses a reserved bundle filename.", call. = FALSE)
@@ -172,7 +187,7 @@
       if (ext %in% c("html", "htm") && dir.exists(assets)) {
         .fw_bundle_safe_files(assets)
         .fw_confirm_private(assets, include_private = include_private)
-        .fw_bundle_copy(assets, directory, recursive = TRUE)
+        .fw_bundle_copy_tree(assets, file.path(directory, basename(assets)))
       }
     }
   }
@@ -455,11 +470,7 @@
     }
   }
   if (destination$driver == "s3") {
-    s3 <- .resolve_s3_connection(destination$bucket %||% connection)
-    if (identical(visibility, "private")) {
-      .fw_s3_confirm_private(s3)
-      s3$private <- TRUE
-    }
+    s3 <- .fw_publish_s3_config(destination$bucket %||% connection, visibility)
   }
   bundle <- .fw_bundle_build(source, slug, title, description, kind, self_contained, include_private)
   on.exit(unlink(bundle$path, recursive = TRUE), add = TRUE)
@@ -516,6 +527,15 @@
        location = paste0("s3://", s3$bucket, "/", prefix), commit = NULL)
 }
 
+
+.fw_publish_s3_config <- function(bucket, visibility) {
+  s3 <- .resolve_s3_connection(bucket)
+  if (identical(visibility, "private")) {
+    .fw_s3_confirm_private(s3)
+    s3$private <- TRUE
+  }
+  s3
+}
 
 .fw_s3_confirm_private <- function(s3) {
   # aws.s3 prints the raw error, with the access key ID and request

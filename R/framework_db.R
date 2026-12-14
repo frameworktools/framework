@@ -140,15 +140,22 @@
 #' interleave with another process. The transaction rolls back if `code` fails.
 #' @param con A framework.db connection.
 #' @param code Code to run inside the transaction.
+#' @param undo Optional function to undo filesystem changes before rollback.
 #' @return The value of `code`.
 #' @keywords internal
-.fw_db_write <- function(con, code) {
+.fw_db_write <- function(con, code, undo = NULL) {
   DBI::dbExecute(con, "BEGIN IMMEDIATE")
   committed <- FALSE
-  on.exit(if (!committed) try(DBI::dbExecute(con, "ROLLBACK"), silent = TRUE), add = TRUE)
+  on.exit(if (!committed) {
+    # Restore files while this writer still owns the transaction.
+    tryCatch(if (!is.null(undo)) undo(),
+             finally = try(DBI::dbExecute(con, "ROLLBACK"), silent = TRUE))
+  }, add = TRUE)
   result <- force(code)
-  DBI::dbExecute(con, "COMMIT")
-  committed <- TRUE
+  suspendInterrupts({
+    DBI::dbExecute(con, "COMMIT")
+    committed <- TRUE
+  })
   result
 }
 

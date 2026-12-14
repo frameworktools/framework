@@ -4,12 +4,14 @@
 \alias{.fw_db_write}
 \title{Run code as one write transaction on framework.db}
 \usage{
-.fw_db_write(con, code)
+.fw_db_write(con, code, undo = NULL)
 }
 \arguments{
 \item{con}{A framework.db connection.}
 
 \item{code}{Code to run inside the transaction.}
+
+\item{undo}{Optional function to undo filesystem changes before rollback.}
 }
 \value{
 The value of \code{code}.

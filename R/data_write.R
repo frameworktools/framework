@@ -17,7 +17,8 @@
 #'   A name already in the data catalog is saved to its entry's file, in its
 #'   entry's type and delimiter, and the entry is left as it is (its
 #'   description and other fields are kept). A `type` or `delimiter` that
-#'   differs from the entry's is an error.
+#'   differs from the entry's is an error. The same rules apply when saving
+#'   to the entry's path.
 #'
 #'   Dot notation uses your configured directories
 #'   (e.g., `inputs.raw`, `inputs.intermediate`, `outputs.private`).
@@ -32,7 +33,9 @@
 #'   `locked = TRUE`. Without it, `data_save()` stops before writing when the
 #'   save would change locked data: a data catalog entry with `locked: true`,
 #'   or a file saved earlier with `locked = TRUE`. Saving the same contents
-#'   again needs no `unlock`.
+#'   again needs no `unlock` when the recorded hash still matches. After an
+#'   external edit, review the file and use [data_add()] to accept its new
+#'   hash. Recreating a missing file preserves its lock.
 #' @param force If TRUE, creates any missing folder. If FALSE (default), a
 #'   missing folder is created only when it is a folder named in the settings
 #'   (`directories`, `extra_directories`, `render_dirs`) or inside one, such
@@ -85,11 +88,45 @@ data_save <- function(data, path, type = NULL, delimiter = "comma", locked = FAL
     data_name <- path
   }
 
-  # A name already in the data catalog is saved to its entry's file, in its
-  # entry's type and delimiter, and the entry is left as it is, as Stata's
-  # fw_save and framework-py do
-  entry <- if (is_name) .fw_save_catalog_entry(path) else NULL
+  if (has_slash) {
+    # Direct file path mode, relative to the project root (as catalog paths
+    # are), so a notebook in notebooks/ writes where a script in the root would
+    file_path <- path
 
+    # Auto-detect type from extension if not specified
+    if (is.null(type)) {
+      if (grepl("\\.csv$", path, ignore.case = TRUE)) {
+        type <- "csv"
+      } else if (grepl("\\.rds$", path, ignore.case = TRUE)) {
+        type <- "rds"
+      } else {
+        stop("Cannot auto-detect file type from path. Please specify 'type' parameter.")
+      }
+    }
+
+    # Ensure extension matches type
+    expected_ext <- paste0(".", type)
+    if (!endsWith(tolower(path), expected_ext)) {
+      file_path <- paste0(path, expected_ext)
+      message(sprintf("Note: Added .%s extension to path", type))
+    }
+
+    # The record identifies the final file, including any added extension.
+    data_name <- .fw_clean_data_path(file_path)
+    file_path <- .fw_project_path(file_path)
+    # Resolve the final path before choosing a writer. Both ways of
+    # naming the same catalog file must use the same delimiter and lock.
+    metadata <- .fw_data_at(file_path, include_missing = TRUE)
+    if (identical(metadata$source, "catalog")) {
+      data_name <- metadata$name
+      is_name <- TRUE
+    } else if (identical(metadata$source, "record") && !delimiter_given &&
+               identical(type, "csv") && !is.na(metadata$delimiter)) {
+      delimiter <- metadata$delimiter
+    }
+  }
+
+  entry <- if (is_name) .fw_save_catalog_entry(data_name) else NULL
   if (!is.null(entry)) {
     entry_type <- if (identical(entry$type, "tsv")) "csv" else entry$type
     if (!is.null(type) && !identical(tolower(type), entry_type)) {
@@ -118,37 +155,9 @@ data_save <- function(data, path, type = NULL, delimiter = "comma", locked = FAL
     }
     file_path <- entry$path
     dir_path <- dirname(file_path)
-    file_name <- basename(file_path)
 
   } else if (has_slash) {
-    # Direct file path mode, relative to the project root (as catalog paths
-    # are), so a notebook in notebooks/ writes where a script in the root would
-    file_path <- path
-
-    # Auto-detect type from extension if not specified
-    if (is.null(type)) {
-      if (grepl("\\.csv$", path, ignore.case = TRUE)) {
-        type <- "csv"
-      } else if (grepl("\\.rds$", path, ignore.case = TRUE)) {
-        type <- "rds"
-      } else {
-        stop("Cannot auto-detect file type from path. Please specify 'type' parameter.")
-      }
-    }
-
-    # Ensure extension matches type
-    expected_ext <- paste0(".", type)
-    if (!endsWith(tolower(path), expected_ext)) {
-      file_path <- paste0(path, expected_ext)
-      message(sprintf("Note: Added .%s extension to path", type))
-    }
-
-    # The record identifies the final file, including any added extension.
-    data_name <- .fw_clean_data_path(file_path)
-    file_path <- .fw_project_path(file_path)
     dir_path <- dirname(file_path)
-    file_name <- basename(file_path)
-
   } else if (grepl("\\.", path) && all(nzchar(strsplit(path, ".", fixed = TRUE)[[1]]))) {
     # Dot notation mode - directory key required
     # Example: "inputs.raw.filename" → inputs/raw/filename.rds
@@ -228,7 +237,11 @@ data_save <- function(data, path, type = NULL, delimiter = "comma", locked = FAL
   # Locked data stays unchanged unless unlock = TRUE: reads stop when a
   # locked file changed. The new contents go to a temporary file first, so a
   # refused save leaves the locked file as it was. The same contents pass.
-  held <- .fw_locked_data_at(file_path, name = if (is_name) data_name else NULL)
+  held <- if (has_slash) {
+    if (isTRUE(metadata$locked)) metadata
+  } else {
+    .fw_data_at(file_path, name = data_name, locked_only = TRUE, include_missing = TRUE)
+  }
   if (!is.null(held) && lock_given && !locked && !unlock) {
     stop(.fw_locked_message(
       "data_save()", held,
@@ -236,13 +249,23 @@ data_save <- function(data, path, type = NULL, delimiter = "comma", locked = FAL
       headline = "%s does not remove a lock with locked = FALSE."
     ), call. = FALSE)
   }
-  if (!is.null(held)) {
+  if (!is.null(held) && file.exists(held$file)) {
     same <- FALSE
     if (.fw_same_file(held$file, file_path)) {
       tmp <- tempfile("fw-save-", tmpdir = dir_path, fileext = paste0(".", type))
       on.exit(unlink(tmp), add = TRUE)
       write_data(tmp)
-      same <- identical(.calculate_file_hash(tmp), .calculate_file_hash(file_path))
+      proposed <- .calculate_file_hash(tmp)
+      same <- identical(proposed, .calculate_file_hash(file_path))
+      # Matching an external edit must not silently approve a new hash.
+      if (same && !unlock) {
+        recorded <- .get_data_record(held$name)$hash
+        if (length(recorded) && !is.na(recorded) && !isTRUE(recorded == proposed)) {
+          stop("Hash mismatch for locked data '", held$name,
+               "'. Review the change and re-register with data_add() or pass unlock = TRUE.",
+               call. = FALSE)
+        }
+      }
     }
     if (!same && !unlock) {
       stop(.fw_locked_message(
@@ -256,14 +279,6 @@ data_save <- function(data, path, type = NULL, delimiter = "comma", locked = FAL
   # Without `locked`, locked data saved with the same contents stays locked,
   # and unlock = TRUE saves it unlocked. Everything else is saved unlocked.
   if (!lock_given) locked <- !is.null(held) && !unlock
-  # A save by path to the file of a locked catalog entry updates that entry
-  # and its record, as a save by name does, so data_read() by name finds the
-  # new contents and lock
-  if (!is_name && !is.null(held) && identical(held$source, "catalog")) {
-    data_name <- held$name
-    is_name <- TRUE
-    entry <- .fw_save_catalog_entry(data_name)
-  }
   write_data(file_path)
 
   message(sprintf("Data saved to: %s", .fw_project_relative_path(file_path)))
@@ -698,12 +713,13 @@ data_add <- function(file_path, name = NULL, type = NULL, delimiter = "comma",
 
 # Also look up the delimiter for direct CSV reads. A locked alias always
 # takes priority over an unlocked match for the same file.
-.fw_data_at <- function(file_path, name = NULL, locked_only = FALSE) {
+.fw_data_at <- function(file_path, name = NULL, locked_only = FALSE, include_missing = FALSE) {
   match <- NULL
   hit <- function(entry_name, entry_path) {
     if (is.na(entry_path) || !nzchar(entry_path)) return(FALSE)
     file <- .fw_project_path(entry_path)
-    file.exists(file) && (identical(entry_name, name) || .fw_same_file(file, file_path))
+    if (file.exists(file)) return(identical(entry_name, name) || .fw_same_file(file, file_path))
+    include_missing && .fw_same_file(.fw_lexical_path(file), .fw_lexical_path(file_path))
   }
   catalog <- tryCatch(suppressMessages(data_list()), error = function(e) NULL)
   cataloged <- character()

@@ -47,7 +47,10 @@ errors and 95\% Wald intervals, fit statistics, and a description of
 the model. Mixed models add random effects and gam models add smooth
 terms. Models never carry observations, residuals, fitted values, or
 the model object itself. Grouping terms report their labels and
-counts. Fixed-effect terms retain their category names.
+counts. Fixed-effect terms retain their category names. Variable
+summaries are omitted when the fitted data cannot be verified.
+Keep the model frame or use \code{data.save = TRUE} for fixest to retain
+fit-time data for summaries.
 \item brms models and rstanarm models from \code{stan_glm()}, \code{stan_glm.nb()},
 \code{stan_lm()}, \code{stan_aov()}, \code{stan_glmer()}, \code{stan_lmer()}, and
 \code{stan_glmer.nb()} become posterior summaries: the posterior mean and
@@ -240,6 +243,8 @@ storage or Framework Cloud.
 Publish files, directories, and R objects to named Cloud, GitHub, folder,
 or S3 destinations. \code{publish_notebook()} renders Quarto documents.
 \code{publish_data()} retains the low-level bucket export API.
+Directory and HTML asset bundles omit \code{.env} and \verb{.env.*} files at every
+level, even with \code{include_private = TRUE}.
 }
 \details{
 With no \code{connection} and no storage bucket in settings.yml, a project set

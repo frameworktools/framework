@@ -34,7 +34,8 @@ A bare file name such as "filename.csv" is an error.
 A name already in the data catalog is saved to its entry's file, in its
 entry's type and delimiter, and the entry is left as it is (its
 description and other fields are kept). A \code{type} or \code{delimiter} that
-differs from the entry's is an error.
+differs from the entry's is an error. The same rules apply when saving
+to the entry's path.
 
 Dot notation uses your configured directories
 (e.g., \code{inputs.raw}, \code{inputs.intermediate}, \code{outputs.private}).}
@@ -59,7 +60,9 @@ folder is an error.}
 \code{locked = TRUE}. Without it, \code{data_save()} stops before writing when the
 save would change locked data: a data catalog entry with \code{locked: true},
 or a file saved earlier with \code{locked = TRUE}. Saving the same contents
-again needs no \code{unlock}.}
+again needs no \code{unlock} when the recorded hash still matches. After an
+external edit, review the file and use \code{\link[=data_add]{data_add()}} to accept its new
+hash. Recreating a missing file preserves its lock.}
 }
 \value{
 Invisibly returns the saved data.

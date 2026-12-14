@@ -1,14 +1,19 @@
 Package: framework
 Type: Package
-Title: Structured Data Science Project Scaffolding
-Version: 2.1.11
+Title: Reproducible Data Science Project Management and Workflows
+Version: 2.2.0
 Authors@R:
     person("Erik", "Westlund", , "erik@framework.pub", role = c("aut", "cre", "cph"))
 Maintainer: Erik Westlund <erik@framework.pub>
-Description: Project scaffolding and workflow tools for reproducible data science.
-    Manages packages, tracks data integrity, handles database connections,
-    generates notebooks, and publishes to S3-compatible storage.
-    More information at <https://r.framework.pub>.
+Description: Provides tools for creating and managing reproducible statistics and data
+    science projects, including standardized project structures, package
+    management, data catalogs, file integrity verification, dependency-aware
+    caching, and database connections. Supports the creation of scripts,
+    notebooks, and presentations, as well as the publication of datasets,
+    tables, figures, statistical models, and reports to local directories,
+    static websites, 'Amazon S3'-compatible storage, and 'Framework Cloud'.
+    Project settings are stored in human-readable configuration files that
+    can be shared across collaborators and programming languages.
 License: MIT + file LICENSE
 URL: https://r.framework.pub, https://github.com/frameworktools/framework
 BugReports: https://github.com/frameworktools/framework/issues

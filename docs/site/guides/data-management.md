@@ -77,7 +77,7 @@ customers <- data_read("inputs.raw.customers")
 ad_hoc <- data_read("inputs/raw/sales_2024.csv")
 ```
 
-Catalog reads verify the file's SHA-256 hash in `framework.db`. Direct file paths bypass catalog hash checks. Relative paths resolve from the project root first, then from the current working directory.
+Catalog reads verify the file's SHA-256 hash in `framework.db`. A direct path to a locked file uses the same hash check as its catalog name. Relative paths resolve from the project root first, then from the current working directory.
 
 ## Saving data
 
@@ -120,7 +120,9 @@ Save the data under another name, or pass unlock = TRUE to replace it.
 The new file is then unlocked. Add locked = TRUE to keep it locked.
 ```
 
-Data is unlocked unless you lock it. Lock data you mean to keep as it is with `locked = TRUE`, or with `locked: true` on its catalog entry. A later save with the same contents keeps the lock.
+Data is unlocked unless you lock it. Lock data you mean to keep as it is with `locked = TRUE`, or with `locked: true` on its catalog entry. A later save with the same contents keeps the lock. Saving by path uses the same catalog delimiter as saving by name. If a file is missing, saving it again recreates the file and keeps its lock.
+
+If you edit a locked file outside Framework, reads stop and saving the edited contents again does not reset its hash. After reviewing the file, register it again with `data_add()` using the same name and delimiter to accept the change. For example, use `data_add("inputs/raw/survey.csv", name = "inputs.raw.survey", delimiter = "semicolon")` for a semicolon-delimited file.
 
 Save derived data under another name. To replace locked data on purpose, pass `unlock = TRUE`. The new file is unlocked unless you also pass `locked = TRUE`. Setting `locked: false` on the catalog entry also unlocks it. `save_table()`, `save_model()`, and `cache()` never overwrite locked data.
 

@@ -97,6 +97,17 @@
   if (!DBI::dbExistsTable(con, "cache")) {
     stop("Cannot store a cache entry without a project cache table.", call. = FALSE)
   }
+  backup <- tempfile(".fw-previous-", tmpdir = cache_dir)
+  replaced <- FALSE
+  on.exit(if (!replaced) unlink(backup, expand = FALSE), add = TRUE)
+  undo <- function() {
+    if (!replaced) return()
+    if (file.exists(backup)) {
+      fs::file_move(backup, cache_file)
+    } else if (unlink(cache_file, expand = FALSE) != 0L) {
+      stop("Could not roll back cache file: ", cache_file, call. = FALSE)
+    }
+  }
   .fw_db_write(con, {
     # Databases created before file_path existed get the column added.
     # The check and ALTER run inside the write transaction so two
@@ -142,8 +153,18 @@
       )
     }
     .fw_depends_record(con, name, dependencies)
-    fs::file_move(staged, cache_file)
-  })
+    # COMMIT can still fail after the rename. Keep the old bytes without
+    # copying a large RDS when the filesystem supports hard links.
+    if (file.exists(cache_file) && !suppressWarnings(file.link(cache_file, backup)) &&
+        !file.copy(cache_file, backup)) {
+      stop("Could not back up cache file: ", cache_file, call. = FALSE)
+    }
+    suspendInterrupts({
+      fs::file_move(staged, cache_file)
+      replaced <- TRUE
+    })
+  }, undo = undo)
+  unlink(backup, expand = FALSE)
 
   value
 }

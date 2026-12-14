@@ -146,10 +146,12 @@
 # Writes R's cloud.yml, and nothing outside R's own folder. A newer file
 # wins when the tools read it, so this login takes effect in fw and Python too.
 #' @keywords internal
-.fw_save_cloud_url <- function(url) {
+.fw_save_cloud_url <- function(url, file_token = NULL) {
   path <- .fw_cloud_config_file()
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  yaml::write_yaml(list(server = url), path)
+  login <- list(server = url)
+  if (!is.null(file_token)) login$file_token_sha256 <- .fw_sha256_text(file_token)
+  yaml::write_yaml(login, path)
   invisible(path)
 }
 
@@ -212,9 +214,8 @@
 #     A token scaffold() loaded from another project's .env doesn't count.
 #   * No token: url, the project's .env, an FW_CLOUD_URL the shell set,
 #     then the cloud_login() server when exactly one is saved.
-# Scopes "user" and "login" read the .env of the project at project_dir,
-# when there is one, and also skip values scaffold() loaded, so a project
-# never uses the server of the project scaffold() loaded before it.
+# User and login calls ignore project settings, including values loaded
+# into this process by scaffold().
 #' @keywords internal
 .fw_cloud_server <- function(url = NULL, scope = c("user", "project", "login"), project_dir = ".") {
   scope <- match.arg(scope)
@@ -225,24 +226,12 @@
     session_token <- is.null(file_token) && nzchar(.fw_shell_env("FW_PROJECT_TOKEN"))
   }
   shell_candidate <- list(url = .fw_shell_env("FW_CLOUD_URL"), source = "the FW_CLOUD_URL environment variable")
-  project_candidate <- function() {
-    value <- if (identical(scope, "project")) {
-      .fw_project_env_value("FW_CLOUD_URL", project_dir)
-    } else {
-      # Outside a project there's no .env to read, and an unreadable one
-      # can't misdirect a user token
-      root <- tryCatch(.find_project_root(project_dir), error = function(e) NULL)
-      if (!is.null(root)) {
-        tryCatch(.fw_project_env_value("FW_CLOUD_URL", root), fw_dotenv_unreadable = function(e) NULL)
-      }
-    }
-    list(url = value, source = "the project's .env")
+  candidates <- list(list(url = url, source = "the url argument"))
+  if (identical(scope, "project") && !session_token) {
+    candidates[[2]] <- list(url = .fw_project_env_value("FW_CLOUD_URL", project_dir),
+                            source = "the project's .env")
   }
-  candidates <- if (session_token) {
-    list(list(url = url, source = "the url argument"), shell_candidate)
-  } else {
-    list(list(url = url, source = "the url argument"), project_candidate(), shell_candidate)
-  }
+  candidates <- c(candidates, list(shell_candidate))
   for (candidate in candidates) {
     value <- candidate$url
     if (is.character(value) && length(value) == 1 && !is.na(value) && nzchar(value)) {
@@ -456,22 +445,37 @@
   token
 }
 
+# A project-specific caller (for example, skill sync) may request a user
+# token for a server other than the user's default. Never send an override
+# there just because it is available. A file written by cloud_login() can
+# identify its server even when the shell has no FW_CLOUD_URL.
+.fw_override_server <- function(file_token = NULL) {
+  if (!is.null(file_token)) {
+    path <- .fw_cloud_config_file()
+    login <- if (file.exists(path)) tryCatch(yaml::read_yaml(path), error = function(e) NULL)
+    if (is.list(login) && identical(login$file_token_sha256, .fw_sha256_text(file_token))) {
+      return(.fw_normalize_cloud_url(login$server))
+    }
+  }
+  server <- .fw_shell_env("FW_CLOUD_URL")
+  if (nzchar(server)) .fw_normalize_cloud_url(server) else NULL
+}
+
 #' @keywords internal
 .fw_cloud_token <- function(url = .fw_cloud_url_or_null()) {
-  env_token <- Sys.getenv("FW_CLOUD_TOKEN", "")
+  if (is.null(url)) return(NULL)
+  env_token <- .fw_shell_env("FW_CLOUD_TOKEN")
   if (nzchar(env_token)) {
-    return(env_token)
+    return(if (identical(.fw_normalize_cloud_url(url), .fw_override_server())) env_token)
   }
 
-  override <- Sys.getenv("FW_TOKEN_FILE", "")
+  override <- .fw_shell_env("FW_TOKEN_FILE")
   if (nzchar(override)) {
     # Authoritative when set: never fall through to the real keyring
-    return(.fw_read_token_file(path.expand(override)))
+    token <- .fw_read_token_file(path.expand(override))
+    return(if (!is.null(token) && identical(.fw_normalize_cloud_url(url), .fw_override_server(token))) token)
   }
 
-  if (is.null(url)) {
-    return(NULL)
-  }
   token <- .fw_keyring_token(url) %||% .fw_read_token_file(.fw_token_file(url))
   if (is.null(token) && .fw_is_default_cloud(url)) {
     token <- .fw_read_token_file(.fw_legacy_token_file())
@@ -597,7 +601,10 @@
 #' machine's default for [cloud_status()], [cloud_sync()], and [new()]. The
 #' `FW_CLOUD_URL` environment variable overrides that default. A project
 #' with `FW_PROJECT_TOKEN` in its `.env` uses the `FW_CLOUD_URL` there,
-#' never this default.
+#' never this default. User calls ignore the project's `.env`. When supplying
+#' `FW_CLOUD_TOKEN` or a token file through `FW_TOKEN_FILE`, set `FW_CLOUD_URL`
+#' in the same shell. For a file written by `cloud_login()`, Framework remembers
+#' its server until another login replaces that record.
 #'
 #' Without a token, `cloud_login()` opens the server's approval page in your
 #' browser. Sign in, or create a free account, and approve this computer; the
@@ -659,7 +666,7 @@ cloud_login <- function(token = NULL, url = NULL, verify = TRUE, consent = NULL,
     message("[ok] Token verified on ", host, ": ", me$email %||% me$project %||% "authenticated")
   }
 
-  override <- Sys.getenv("FW_TOKEN_FILE", "")
+  override <- .fw_shell_env("FW_TOKEN_FILE")
   stored <- NULL
   service <- .fw_keyring_service(url)
 
@@ -688,7 +695,7 @@ cloud_login <- function(token = NULL, url = NULL, verify = TRUE, consent = NULL,
             ' (install.packages("keyring") to use the system credential store)')
   }
 
-  .fw_save_cloud_url(url)
+  .fw_save_cloud_url(url, file_token = if (nzchar(override)) token)
   message("[ok] Default server: ", url)
 
   # Retire the legacy installer file so only one copy of the secret exists
@@ -798,16 +805,22 @@ cloud_login <- function(token = NULL, url = NULL, verify = TRUE, consent = NULL,
 #' @export
 cloud_logout <- function(url = NULL) {
   checkmate::assert_string(url, min.chars = 1, null.ok = TRUE)
+  explicit <- !is.null(url)
   url <- .fw_cloud_url(url)
   removed <- character(0)
 
   # FW_TOKEN_FILE is authoritative when set: cloud_login() writes only
   # there and every lookup reads only there, so logout removes only it
-  override <- Sys.getenv("FW_TOKEN_FILE", "")
+  override <- .fw_shell_env("FW_TOKEN_FILE")
   if (nzchar(override)) {
     path <- path.expand(override)
     if (file.exists(path)) {
-      .fw_revoke_tokens(.fw_read_token_file(path), url)
+      token <- .fw_read_token_file(path)
+      server <- .fw_override_server(token)
+      if (!is.null(token) && !(is.null(server) && explicit) && !identical(server, url)) {
+        stop("Cannot confirm that FW_TOKEN_FILE belongs to this server. Check FW_CLOUD_URL.", call. = FALSE)
+      }
+      .fw_revoke_tokens(token, url)
       file.remove(path)
       message("[ok] Removed: ", path, " (FW_TOKEN_FILE)")
     } else {

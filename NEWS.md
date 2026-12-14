@@ -1,5 +1,19 @@
-# framework 2.1.11
+# framework 2.2.0
 
+* User logins and credentials ignore project dotenv settings. Set
+  `FW_CLOUD_URL` in the shell when supplying `FW_CLOUD_TOKEN` or an
+  external `FW_TOKEN_FILE`. A file written by `cloud_login()` remembers
+  its server through the saved login.
+* `publish_data()` and `publish_dir()` verify private S3 destinations
+  before uploading and keep the upload and tracking metadata private.
+* Path-based saves use the catalog delimiter. Recreating a missing file
+  keeps its lock. Saving externally changed contents cannot silently
+  reset a locked hash. Use `data_add()` after reviewing the change.
+* Model exports omit variable summaries that cannot be verified against
+  the fit. Cache writes, `cache_forget()` and `cache_flush()` restore
+  previous files if SQLite cannot commit.
+* Directory and HTML asset bundles omit `.env` and `.env.*` files at every
+  level, even with `include_private = TRUE`.
 * Publishing now handles survival curves and tests, model comparisons,
   estimated marginal means, specialized regression and machine learning
   summaries, forecasts, indexed series, grid graphics, and formatted tables.
