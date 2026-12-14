@@ -1074,7 +1074,14 @@ test_that("a save cannot approve an external edit to a locked file", {
     path <- if (registered) "inputs/raw/held.csv" else "inputs/raw/direct.csv"
     key <- if (registered) "inputs.raw.held" else path
     suppressMessages(data_save(data.frame(x = 1), key, type = "csv", locked = TRUE))
-    writeLines(c("x", "2"), path)
+    # A CRLF edit differs from the LF bytes data_save() would write.
+    crlf <- charToRaw("x\r\n2\r\n")
+    writeBin(crlf, path)
+    expect_error(data_save(data.frame(x = 2), path), "does not overwrite locked data")
+    expect_identical(readBin(path, "raw", n = length(crlf) + 1L), crlf)
+
+    # Match the proposed bytes on every OS. The trusted hash must still win.
+    readr::write_delim(data.frame(x = 2), path, delim = ",")
     expect_error(data_read(path), "Hash mismatch")
     expect_error(data_save(data.frame(x = 2), path), "Hash mismatch")
     expect_error(data_read(key), "Hash mismatch")
